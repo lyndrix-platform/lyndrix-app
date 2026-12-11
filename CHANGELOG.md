@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · SemVer. The version h
 MUST match the git tag cut via `release_tag.py` (CI guards `version.py == tag`).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-11
+### Fixed
+- **SSO login works inside the app.** The identity provider's pages used to open in the external
+  browser, so the session never reached the app. From the authorize request until the server's own
+  pages are back, navigation now stays in the WebView (no native bridge on the provider's pages).
+- A server URL entered with a trailing slash or a path is reduced to its `https://host[:port]`
+  origin before the bridge is built.
+
+## [0.2.1] - 2026-06-29
+### Changed
+- Lyndrix brand icon instead of the default Capacitor icons.
+
+## [0.2.0] - 2026-06-28
 ### Changed
 - **Migrated from a Bubblewrap TWA to a Capacitor native shell.** The app now remote-loads the
   Lyndrix UI from a runtime-configurable server origin instead of being a fixed browser shell.

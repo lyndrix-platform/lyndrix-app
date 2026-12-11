@@ -1,7 +1,7 @@
-"""Version metadata for the Lyndrix Android TWA. Must match the git tag (CI guards)."""
+"""Version metadata for the Lyndrix Android app. Must match the git tag (CI guards)."""
 
-__version__ = "0.2.1"
-__version_info__ = (0, 2, 1)
+__version__ = "0.3.0"
+__version_info__ = (0, 3, 0)
 
 
 def get_version() -> str:
