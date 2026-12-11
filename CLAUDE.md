@@ -58,6 +58,14 @@ configured as the bridge's `serverUrl`. Hosts reached via `server.allowNavigatio
 So switching backend is **persist new origin → `recreate()` the Activity → rebuild config**, never an
 in-WebView navigation. Do not refactor it into `loadUrl`/`allowNavigation`.
 
+**SSO stays in the WebView.** Capacitor opens every host other than the server origin in the
+external browser. `BackendSwitcherPlugin.shouldOverrideLoad` makes the one exception: from an https
+authorize request whose `redirect_uri` is `<origin>/auth/callback/…` until a server page has loaded
+again, https navigations stay inside. This needs no identity-provider host name in the app. Do not
+replace it with `server.allowNavigation`. The decisions live in `ServerOrigin.java` and
+`SsoRoundTrip.java` (plain Java, unit-tested: `cd android && ./gradlew testProdReleaseUnitTest`). Passkeys/WebAuthn at the identity
+provider are not available in a WebView.
+
 The JS side lives in `lyndrix-ui`: `src/lib/nativeBridge.ts` (typed `BackendSwitcher` wrapper +
 `isNativeApp()`), a conditional entry in `src/pages/settings/registry.ts`, and
 `src/pages/settings/sections/NativeSettingsSection.tsx`. The native tab only renders when
