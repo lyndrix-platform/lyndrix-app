@@ -59,12 +59,20 @@ So switching backend is **persist new origin → `recreate()` the Activity → r
 in-WebView navigation. Do not refactor it into `loadUrl`/`allowNavigation`.
 
 **SSO stays in the WebView.** Capacitor opens every host other than the server origin in the
-external browser. `BackendSwitcherPlugin.shouldOverrideLoad` makes the one exception: from an https
-authorize request whose `redirect_uri` is `<origin>/auth/callback/…` until a server page has loaded
-again, https navigations stay inside. This needs no identity-provider host name in the app. Do not
-replace it with `server.allowNavigation`. The decisions live in `ServerOrigin.java` and
-`SsoRoundTrip.java` (plain Java, unit-tested: `cd android && ./gradlew testProdReleaseUnitTest`). Passkeys/WebAuthn at the identity
-provider are not available in a WebView.
+external browser. `BackendSwitcherPlugin.shouldOverrideLoad` makes one exception: the navigation to
+`<origin>/api/auth/oidc/start`, followed **immediately** by an https authorize request whose
+`redirect_uri` is `<origin>/auth/callback/…`, opens a window in which https navigations stay inside;
+reaching a server page closes it. An authorize-shaped link without the start page goes external. This
+needs no identity-provider host name in the app; do not replace it with `server.allowNavigation`.
+The decisions live in `ServerOrigin.java` and `SsoRoundTrip.java` (plain Java, unit-tested:
+`cd android && ./gradlew testProdReleaseUnitTest`). Passkeys/WebAuthn at the identity provider are
+not available in a WebView.
+
+**Foreign pages must not reach native code.** The plugin message bridge is bound to the server origin
+only where the WebView supports `WEB_MESSAGE_LISTENER`; without it Capacitor exposes the bridge to
+every page, so no foreign page is kept in the app (SSO then opens externally). The plugin's `load()`
+also removes `CapacitorCookiesAndroidInterface` and `CapacitorHttpAndroidInterface`, which Capacitor
+exposes to every page. If the UI ever needs `CapacitorCookies` or `CapacitorHttp`, revisit this.
 
 The JS side lives in `lyndrix-ui`: `src/lib/nativeBridge.ts` (typed `BackendSwitcher` wrapper +
 `isNativeApp()`), a conditional entry in `src/pages/settings/registry.ts`, and

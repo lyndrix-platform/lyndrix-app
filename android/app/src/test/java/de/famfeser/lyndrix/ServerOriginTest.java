@@ -28,6 +28,29 @@ public class ServerOriginTest {
     }
 
     @Test
+    public void normalizeRejectsInvalidHostsAndPorts() {
+        assertNull(ServerOrigin.normalize("https://lyn drix.example.com"));
+        assertNull(ServerOrigin.normalize("https://lyndrix.example.com /login"));
+        assertNull(ServerOrigin.normalize("https://*.example.com"));
+        assertNull(ServerOrigin.normalize("https://lyn_drix.example.com"));
+        assertNull(ServerOrigin.normalize("https://lyndrix..example.com"));
+        assertNull(ServerOrigin.normalize("https://-lyndrix.example.com"));
+        assertNull(ServerOrigin.normalize("https://lyndrix%2eexample.com"));
+        assertNull(ServerOrigin.normalize("https://lyndrix.example.com:0"));
+        assertNull(ServerOrigin.normalize("https://lyndrix.example.com:70000"));
+        assertEquals("https://192.0.2.10:8443", ServerOrigin.normalize("https://192.0.2.10:8443/"));
+        assertEquals("https://[2001:db8::1]", ServerOrigin.normalize("https://[2001:DB8::1]/"));
+    }
+
+    @Test
+    public void recognizesTheSsoStartPageOfThisServer() {
+        assertTrue(ServerOrigin.isSsoStart(ORIGIN + "/api/auth/oidc/start?next=%2F", ORIGIN));
+        assertFalse(ServerOrigin.isSsoStart(ORIGIN + "/api/auth/oidc/started", ORIGIN));
+        assertFalse(ServerOrigin.isSsoStart("https://example.org/api/auth/oidc/start", ORIGIN));
+        assertFalse(ServerOrigin.isSsoStart(ORIGIN + "/api/auth/oidc/start", null));
+    }
+
+    @Test
     public void sameOriginComparesSchemeHostAndPort() {
         assertTrue(ServerOrigin.isSameOrigin(ORIGIN + "/auth/callback?code=a&next=/", ORIGIN));
         assertFalse(ServerOrigin.isSameOrigin("https://auth.example.com/", ORIGIN));

@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.webkit.WebView;
 
+import androidx.webkit.WebViewFeature;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -24,10 +26,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * way to move the bridge — see the class doc on {@link MainActivity}).</p>
  *
  * <p>It also keeps an SSO login inside the WebView: Capacitor hands every foreign host to the
- * external browser, which would leave the session token there instead of in the app. From the
- * identity provider's authorize request until the server's own pages are back, https navigations
- * stay in the WebView. The provider's pages get no native bridge (it is bound to the server origin).
- * </p>
+ * external browser, which would leave the session token there instead of in the app. When the
+ * server's SSO start page redirects to the identity provider, https navigations stay in the WebView
+ * until a server page is reached again (see {@link SsoRoundTrip}).</p>
+ *
+ * <p>Foreign pages must not reach native code. The plugin message bridge is bound to the server
+ * origin; a WebView that cannot do that ({@code WEB_MESSAGE_LISTENER} missing) keeps no foreign page,
+ * so SSO opens externally there. Capacitor's cookie and HTTP interfaces would be visible to every
+ * page and are removed in {@link #load()}.</p>
  */
 @CapacitorPlugin(name = "BackendSwitcher")
 public class BackendSwitcherPlugin extends Plugin {
@@ -35,7 +41,21 @@ public class BackendSwitcherPlugin extends Plugin {
     public static final String PREFS_NAME = "lyndrix";
     public static final String KEY_SERVER_URL = "serverUrl";
 
-    private final SsoRoundTrip sso = new SsoRoundTrip();
+    private SsoRoundTrip sso;
+
+    @Override
+    public void load() {
+        // Core plugins load before this one and the first page is loaded afterwards, so these are
+        // gone before any page sees them. The UI does not use CapacitorCookies or CapacitorHttp, and
+        // Capacitor's injected script skips both when the interface is absent.
+        WebView webView = bridge.getWebView();
+        webView.removeJavascriptInterface("CapacitorCookiesAndroidInterface");
+        webView.removeJavascriptInterface("CapacitorHttpAndroidInterface");
+
+        // The same condition under which Capacitor binds its message bridge to the allowed origins.
+        sso = new SsoRoundTrip(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                && !bridge.getConfig().isUsingLegacyBridge());
+    }
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);

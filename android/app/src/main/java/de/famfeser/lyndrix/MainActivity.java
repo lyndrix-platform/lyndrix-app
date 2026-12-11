@@ -50,6 +50,10 @@ public class MainActivity extends BridgeActivity {
 
         super.onCreate(savedInstanceState);
 
+        // No bridge without a usable WebView; BridgeActivity then only shows its notice.
+        if (bridge == null) {
+            return;
+        }
         PluginHandle switcher = bridge.getPlugin("BackendSwitcher");
         bridge.addWebViewListener(((BackendSwitcherPlugin) switcher.getInstance()).pageListener());
     }

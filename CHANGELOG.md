@@ -7,11 +7,17 @@ MUST match the git tag cut via `release_tag.py` (CI guards `version.py == tag`).
 
 ## [0.3.0] - 2026-12-11
 ### Fixed
-- **SSO login works inside the app.** The identity provider's pages used to open in the external
-  browser, so the session never reached the app. From the authorize request until the server's own
-  pages are back, navigation now stays in the WebView (no native bridge on the provider's pages).
+- **SSO login stays inside the app.** The identity provider's pages used to open in the external
+  browser, so the session never reached the app. When the server's SSO start page redirects to the
+  provider, navigation now stays in the WebView until a server page is reached again. On a WebView
+  that cannot bind the native bridge to the server origin, SSO still opens externally.
 - A server URL entered with a trailing slash or a path is reduced to its `https://host[:port]`
-  origin before the bridge is built.
+  origin before the bridge is built; hosts with blanks or other invalid characters are rejected.
+- The app no longer crashes at start on a device without a usable WebView.
+
+### Security
+- Capacitor's `CapacitorCookies` / `CapacitorHttp` JavaScript interfaces, which every loaded page
+  could call, are removed (the UI uses neither).
 
 ## [0.2.1] - 2026-06-29
 ### Changed
