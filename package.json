@@ -1,6 +1,6 @@
 {
   "name": "lyndrix-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Lyndrix Android app — Capacitor native shell that remote-loads the Lyndrix UI from a runtime-configurable origin.",
   "scripts": {

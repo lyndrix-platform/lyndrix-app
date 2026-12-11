@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · SemVer. The version h
 MUST match the git tag cut via `release_tag.py` (CI guards `version.py == tag`).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-11
+### Fixed
+- **SSO login stays inside the app.** The identity provider's pages used to open in the external
+  browser, so the session never reached the app. When the server's SSO start page redirects to the
+  provider, navigation now stays in the WebView until a server page is reached again. On a WebView
+  that cannot bind the native bridge to the server origin, SSO still opens externally.
+- A server URL entered with a trailing slash or a path is reduced to its `https://host[:port]`
+  origin before the bridge is built; hosts with blanks or other invalid characters are rejected.
+- The app no longer crashes at start on a device without a usable WebView.
+
+### Security
+- Capacitor's `CapacitorCookies` / `CapacitorHttp` JavaScript interfaces, which every loaded page
+  could call, are removed (the UI uses neither).
+
+## [0.2.1] - 2026-06-29
+### Changed
+- Lyndrix brand icon instead of the default Capacitor icons.
+
+## [0.2.0] - 2026-06-28
 ### Changed
 - **Migrated from a Bubblewrap TWA to a Capacitor native shell.** The app now remote-loads the
   Lyndrix UI from a runtime-configurable server origin instead of being a fixed browser shell.

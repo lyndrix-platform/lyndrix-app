@@ -42,7 +42,8 @@ ANDROID_KEYSTORE_PASSWORD=... ANDROID_KEY_PASSWORD=... ./build.sh
 # -> android/app/build/outputs/apk/{prod,dev}/release/*.apk
 ```
 `build.sh` runs `npm ci`, `npx cap sync android`, then Gradle `assembleProdRelease assembleDevRelease`.
-Sideload an APK (`adb install <apk>`). On first launch it loads the flavor's default Lyndrix origin.
+Sideload an APK (`adb install <apk>`). On first launch it shows a server picker, prefilled with the
+flavor's default origin.
 
 ## Release via CI (tag-driven)
 1. Configure repo **Actions secrets**: `ANDROID_KEYSTORE_BASE64` (`base64 -w0 android.keystore`),

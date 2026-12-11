@@ -5,6 +5,7 @@ import android.os.Bundle;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
+import com.getcapacitor.PluginHandle;
 
 /**
  * Capacitor host activity for the Lyndrix shell.
@@ -30,7 +31,7 @@ public class MainActivity extends BridgeActivity {
         // we leave serverUrl unset and Capacitor loads the bundled webDir (www/index.html) — the
         // first-run server picker. Once the user picks an origin it is persisted and loaded remotely.
         SharedPreferences prefs = getSharedPreferences(BackendSwitcherPlugin.PREFS_NAME, MODE_PRIVATE);
-        String serverUrl = prefs.getString(BackendSwitcherPlugin.KEY_SERVER_URL, null);
+        String serverUrl = BackendSwitcherPlugin.savedOrigin(prefs);
 
         // Override the bridge config BEFORE super.onCreate() — BridgeActivity.onCreate() consumes
         // `this.config` at the end via load(). A fresh Builder is intentional: setting serverUrl here
@@ -48,5 +49,12 @@ public class MainActivity extends BridgeActivity {
         this.config = builder.create();
 
         super.onCreate(savedInstanceState);
+
+        // No bridge without a usable WebView; BridgeActivity then only shows its notice.
+        if (bridge == null) {
+            return;
+        }
+        PluginHandle switcher = bridge.getPlugin("BackendSwitcher");
+        bridge.addWebViewListener(((BackendSwitcherPlugin) switcher.getInstance()).pageListener());
     }
 }
