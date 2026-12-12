@@ -65,4 +65,34 @@ public final class Hex {
         }
         return sb.toString();
     }
+
+    /** Decodes base64url, with or without padding (RFC 4648 section 5); also accepts the standard alphabet. */
+    public static byte[] fromBase64Url(String text) {
+        String s = text.trim();
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '=') {
+            end--;
+        }
+        int bits = 0;
+        int acc = 0;
+        byte[] out = new byte[end * 3 / 4];
+        int n = 0;
+        for (int i = 0; i < end; i++) {
+            char c = s.charAt(i);
+            int v = c == '+' ? 62 : c == '/' ? 63 : B64URL.indexOf(c);
+            if (v < 0) {
+                throw new IllegalArgumentException("bad base64 character at " + i);
+            }
+            acc = (acc << 6) | v;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                out[n++] = (byte) ((acc >> bits) & 0xff);
+            }
+        }
+        if (end % 4 == 1) {
+            throw new IllegalArgumentException("bad base64 length");
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
 }
