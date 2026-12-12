@@ -166,8 +166,8 @@ class RightsTest(unittest.TestCase):
         self.assertTrue(text.strip().endswith("G0-RESULT item=G0-9 run=r1 token=200 anon=403 wrong=401 anon_subscribe=403"))
 
     def test_the_token_is_never_printed(self):
-        text, _ = run_command(["rights"] + BASE, [200, 403, 401, 403], token="tk_secretsecretsecretsecretsecr")
-        self.assertNotIn("secretsecret", text)
+        text, _ = run_command(["rights"] + BASE, [200, 403, 401, 403], token="tk_fakefakefakefakefakefakefake")
+        self.assertNotIn("fakefakefake", text)
 
     def test_needs_a_token(self):
         with mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(SystemExit):
