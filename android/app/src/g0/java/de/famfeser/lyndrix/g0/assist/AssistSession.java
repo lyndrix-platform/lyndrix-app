@@ -52,7 +52,13 @@ public class AssistSession extends VoiceInteractionSession {
             setUiEnabled(false); // only the native entry activity is shown, not an empty session window
         }
         try {
-            startAssistantActivity(new Intent(context, AssistEntryActivity.class).putExtra(AssistEntryActivity.EXTRA_VIA, "session"));
+            Intent entry = new Intent(context, AssistEntryActivity.class).putExtra(AssistEntryActivity.EXTRA_VIA, "session");
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                startAssistantActivity(entry);
+            } else {
+                // Older phones: a plain start from the service; the entry activity is showWhenLocked either way.
+                context.startActivity(entry.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
         } catch (RuntimeException e) {
             prefs.trialPutIfArmed("session_start_entry_error", e.getClass().getSimpleName());
         }
