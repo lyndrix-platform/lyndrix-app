@@ -141,34 +141,26 @@ public final class PushPrefs {
         }
     }
 
-    // --- idle phase and declared state (G0-1) -------------------------------------------------------------
+    // --- screen events and declared state (G0-1) ------------------------------------------------------------------
 
-    public void startIdlePhase(long now) {
-        sp.edit().putLong("phase_start", now).putBoolean("phase_touched", false).apply();
+    /** The screen went off (seen by the app's own receiver while its process lived). */
+    public void screenOff(long now) {
+        sp.edit().putLong("screen_off_at", now).apply();
     }
 
-    public long idlePhaseStart() {
-        return sp.getLong("phase_start", 0);
+    /** The screen went on, or the tester opened the app: any idle time before it is broken. */
+    public void screenOn(long now) {
+        sp.edit().putLong("screen_on_at", now).apply();
     }
 
-    /** The tester opened the app after the phase started: the screen was on, so the idle time is not unbroken. */
+    /** The tester opened the app: the screen was on. */
     public void appOpened() {
-        if (sp.getLong("phase_start", 0) > 0 && !sp.getBoolean("phase_touched", false)) {
-            sp.edit().putBoolean("phase_touched", true).apply();
-        }
+        screenOn(System.currentTimeMillis());
     }
 
-    public boolean idlePhaseTouched() {
-        return sp.getBoolean("phase_touched", false);
-    }
-
-    /** Minutes of unbroken idle time at {@code now}, or -1 when no phase runs or the app was opened since. */
-    public long idleMinutes(long now) {
-        long start = idlePhaseStart();
-        if (start <= 0 || idlePhaseTouched() || now < start) {
-            return -1;
-        }
-        return (now - start) / 60_000;
+    /** Minutes since the last screen-off event the app saw, or -1 (see {@link ScreenClock}). */
+    public long screenOffMinutes(long now) {
+        return ScreenClock.minutesOff(sp.getLong("screen_off_at", 0), sp.getLong("screen_on_at", 0), now);
     }
 
     public String declaredState() {

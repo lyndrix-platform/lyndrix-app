@@ -47,6 +47,15 @@ public final class SenderSummary {
         }
     }
 
+    /** A signed whole number such as a clock offset, or null when the field is absent or not a number. */
+    public Long getLongOrNull(String key) {
+        try {
+            return Long.valueOf(get(key));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public String item() {
         return get("item");
     }

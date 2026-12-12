@@ -51,6 +51,9 @@ public interface ItemHost {
     /** Stores the record after the item changed it directly (for example a re-evaluation) and redraws the screen. */
     void commit();
 
+    /** Runs the code on the main thread (the store may only be touched there). */
+    void runOnMain(Runnable r);
+
     /** Removes one measurement. */
     void remove(String key);
 

@@ -29,6 +29,21 @@ public final class PushLog {
     private PushLog() {
     }
 
+    /** Starts watching screen on/off events (so idle time is counted from the last screen-off). */
+    public static void watchScreen(Context c) {
+        ScreenWatcher.ensure(c);
+    }
+
+    /** Local date label of the night a time belongs to (noon to noon). */
+    public static String nightOf(long millis) {
+        return SystemSnapshot.night(millis);
+    }
+
+    /** Phone clock minus server clock measured now against the server of the registered endpoint, or null. */
+    public static ClockOffset.Estimate measureClock(Context c) {
+        return ClockProbe.measure(PushPrefs.get(c).fetchUrl());
+    }
+
     public static void append(Context c, String itemId, PushEvent ev) {
         G0Store store = G0Store.get(c);
         ItemRecord r = store.record(itemId);
@@ -102,7 +117,7 @@ public final class PushLog {
         List<PushEvent> events = events(r);
         switch (r.id()) {
             case G0_1: {
-                WakeAssessment.Result a = WakeAssessment.evaluate(events);
+                WakeAssessment.Result a = WakeAssessment.evaluate(events, nightsOf(r));
                 summary = a.summary;
                 verdict = a.verdict;
                 reason = a.reason;
@@ -142,10 +157,49 @@ public final class PushLog {
         r.removePrefix("summary.", now);
         r.removePrefix("arrived.", now);
         r.removePrefix("sender.status.", now);
+        r.removePrefix("night.", now);
         for (Measurement m : summary) {
             r.put(m.key, m.value, now);
         }
         Suggestions.apply(r, verdict, reason, now);
+    }
+
+    /** The nights (sessions) of G0-1 with what the phone measured at their start and end and the sender's line. */
+    public static List<WakeAssessment.Night> nightsOf(ItemRecord r) {
+        Map<Integer, SenderSummary> senders = senderSummaries(r);
+        List<WakeAssessment.Night> out = new ArrayList<>();
+        for (Measurement m : r.measurements()) {
+            if (!m.key.startsWith("session.") || !m.key.endsWith(".started")) {
+                continue;
+            }
+            int n;
+            try {
+                n = Integer.parseInt(m.key.substring(8, m.key.length() - 8));
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            String p = "session." + n + ".";
+            out.add(new WakeAssessment.Night(n, senders.get(n), longOrNull(valueOf(r, p + "clock_phone_start_ms")),
+                    longOrNull(valueOf(r, p + "clock_phone_end_ms")), intOr(valueOf(r, p + "exempt_app"), -1),
+                    intOr(valueOf(r, p + "exempt_dist"), -1), valueOf(r, p + "night")));
+        }
+        return out;
+    }
+
+    private static Long longOrNull(String v) {
+        try {
+            return v == null ? null : Long.valueOf(v.trim());
+        } catch (NumberFormatException e) {
+            return null; // "unknown"
+        }
+    }
+
+    private static int intOr(String v, int fallback) {
+        try {
+            return v == null ? fallback : Integer.parseInt(v.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     private static String valueOf(ItemRecord r, String key) {

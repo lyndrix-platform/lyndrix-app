@@ -251,10 +251,22 @@ final class PushActions {
     }
 
     /** The tester pastes the sender's G0-RESULT line; it binds to the current run. */
-    static TestAction senderLine(String itemId) {
-        return of("2. Record the sender's result line", host -> host.askText("Sender result line",
-                "Paste the last line the sender printed (it starts with G0-RESULT)", text -> {
+    static TestAction senderLine(String itemId, String... required) {
+        return senderLineButton("2. Record the sender's result line", itemId, required);
+    }
+
+    static TestAction senderLineButton(String label, String itemId, String... required) {
+        return of(label, host -> host.askText("Sender result line",
+                "Paste the last line the sender printed (it starts with G0-RESULT), or type it: G0-RESULT item="
+                        + itemId + " run=<run id> sent=<count>", text -> {
                     SenderSummary s = SenderSummary.parse(text);
+                    for (String key : required) {
+                        if (s != null && s.get(key).isEmpty()) {
+                            host.status("the line has no " + key + "= (the run id and the number of messages sent are "
+                                    + "needed to count lost wakes)");
+                            return;
+                        }
+                    }
                     if (s == null || !itemId.equals(s.item())) {
                         host.status("that is not a " + itemId + " result line (it must start with G0-RESULT item="
                                 + itemId + ")");

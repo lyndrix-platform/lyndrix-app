@@ -33,7 +33,7 @@ final class SystemSnapshot {
         ev.put("bucket", standbyBucket(c));
         ev.put("importance", importance(c));
         ev.put("proc_up_ms", processUptimeMs());
-        ev.put("idle_min", prefs.idleMinutes(receivedAt));
+        ev.put("screen_off_min", prefs.screenOffMinutes(receivedAt));
         ev.put("declared", prefs.declaredState());
         ev.put("night", night(receivedAt));
         ev.put("sdk", Build.VERSION.SDK_INT);

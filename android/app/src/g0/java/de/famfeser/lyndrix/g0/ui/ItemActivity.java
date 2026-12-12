@@ -25,6 +25,7 @@ import de.famfeser.lyndrix.g0.items.G0Item;
 import de.famfeser.lyndrix.g0.items.G0Items;
 import de.famfeser.lyndrix.g0.items.ItemHost;
 import de.famfeser.lyndrix.g0.items.TestAction;
+import de.famfeser.lyndrix.g0.push.PushLog;
 import de.famfeser.lyndrix.g0.push.PushPrefs;
 import de.famfeser.lyndrix.g0.report.ItemRecord;
 import de.famfeser.lyndrix.g0.report.Suggestions;
@@ -149,7 +150,8 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
     @Override
     protected void onResume() {
         super.onResume();
-        PushPrefs.get(this).appOpened(); // the screen was on: an idle phase of the push test is broken
+        PushLog.watchScreen(this);
+        PushPrefs.get(this).appOpened(); // the screen was on: the idle time of the push test starts again
         if (item != null && item.inBuild()) {
             refresh(); // the notification prompt may have written results while this screen was away
             if (item.autoRefresh()) {
@@ -269,6 +271,11 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             store.save(record);
             refresh();
         });
+    }
+
+    @Override
+    public void runOnMain(Runnable r) {
+        onMain(r);
     }
 
     @Override
