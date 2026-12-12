@@ -360,6 +360,9 @@ product's own service code is not run); all valid messages arrived. **Fail:** ga
 arrived undecryptable, or a valid message is missing and an unexplained undecryptable arrival shows it was
 changed on its way (relay or distributor). **Changed (partial):** only the `harness` key source, or no sender line recorded, or
 garbage never reached the app (so "dropped" is not measured), or an arrival has no measured reaction. **Not run:** something of the run is missing.
+The oversize probe is reported on its own line (`probes matched`, `over-limit probes that arrived truncated`):
+against the pinned test server it is accepted and arrives cut to 4096 bytes, undecryptable; that is neither a
+garbage message nor a failure of the encryption, and it does not replace a missing garbage message.
 The size ladder (100 to 3993 bytes of plaintext, the RFC limit with a 4096-byte body) is **reported**:
 `summary.*.max_plaintext_decrypted` is the largest message that survived the relay, and the raw length and
 hash prefix of every message as the distributor delivered it are in the `msg` lines; the design names the

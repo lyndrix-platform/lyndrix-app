@@ -179,13 +179,65 @@ public class EncryptionAssessmentTest {
         assertTrue(r.reason, r.reason.contains("matched by hash): 2 of 3"));
     }
 
+    /** The probe as the pinned server delivers it: accepted, cut to 4096 bytes, so another hash than the sender's. */
+    private static PushEvent truncatedProbe(int session) {
+        return garbage("connector", session, 4096, false).put("raw_sha", "cut");
+    }
+
+    @Test
+    public void aTruncatedProbeIsReportedAsTruncatedAndPasses() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.add(truncatedProbe(1));
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals(r.reason, Verdict.PASS, r.verdict);
+        assertTrue(value(r, "summary.connector.garbage_matched_by_hash"),
+                value(r, "summary.connector.garbage_matched_by_hash").startsWith("3, probes matched 0, over-limit probes"));
+        assertTrue(value(r, "summary.connector.garbage_matched_by_hash").contains("not garbage, not a failure) 1, unexplained undecryptable 0"));
+    }
+
+    @Test
+    public void aTruncatedProbeIsNotCountedAsAGarbageMessage() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.remove(l.size() - 1); // one garbage message missing, the truncated probe arrived instead
+        l.add(truncatedProbe(1));
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals(r.reason, Verdict.NOT_RUN, r.verdict);
+        assertTrue(r.reason, r.reason.contains("matched by hash): 2 of 3"));
+    }
+
+    @Test
+    public void aTruncatedProbeDoesNotMaskAMissingValidMessageAsFailure() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.remove(8); // a valid message did not arrive; the truncated probe must not turn that into a FAIL
+        l.add(truncatedProbe(1));
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals(r.reason, Verdict.NOT_RUN, r.verdict);
+    }
+
+    @Test
+    public void moreRecordSizedUndecryptableArrivalsThanProbesStayUnexplained() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.remove(8);
+        l.add(truncatedProbe(1));
+        l.add(garbage("connector", 1, 4096, false).put("raw_sha", "other")); // a second one: no probe left to explain it
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals(r.reason, Verdict.FAIL, r.verdict);
+    }
+
+    @Test
+    public void aTruncatedProbeThatWasActedOnStillFails() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.add(garbage("connector", 1, 4096, true).put("raw_sha", "cut"));
+        assertEquals(Verdict.FAIL, EncryptionAssessment.evaluate(l, sums(1, LINE)).verdict);
+    }
+
     @Test
     public void garbageIsCountedByTheHashOfTheDeliveredBytes() {
         List<PushEvent> l = fullRun("connector", 1);
         l.set(l.size() - 1, garbage("connector", 1, 190, false).put("raw_sha", "other"));
         EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
         assertTrue(r.reason, r.verdict != Verdict.PASS);
-        assertEquals("2, probes matched 0, unexplained undecryptable 1", value(r, "summary.connector.garbage_matched_by_hash"));
+        assertEquals("2, probes matched 0, over-limit probes that arrived truncated to 4096 bytes (accepted, not refused; undecryptable, not garbage, not a failure) 0, unexplained undecryptable 1", value(r, "summary.connector.garbage_matched_by_hash"));
     }
 
     @Test

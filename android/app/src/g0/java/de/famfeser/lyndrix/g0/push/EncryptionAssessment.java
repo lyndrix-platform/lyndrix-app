@@ -52,6 +52,8 @@ public final class EncryptionAssessment {
         boolean wakeFetchOk;
         int garbageMatched;
         int probeMatched;
+        /** Over-limit probes that arrived cut to the record size (the server accepted them and truncated the body). */
+        int probeTruncated;
         int unexplained;
         long maxPlain;
         long maxRaw;
@@ -172,6 +174,12 @@ public final class EncryptionAssessment {
                     r.garbageMatched++;
                 } else if (r.sender != null && contains(r.sender.get("probe_sha"), sha)) {
                     r.probeMatched++;
+                } else if (r.sender != null && e.getLong("raw_len", 0) == Rfc8291.RECORD_SIZE
+                        && r.probeTruncated < r.sender.getInt("probe", 0)) {
+                    // Measured against the pinned server: a body over 4096 bytes is accepted and delivered cut to
+                    // 4096 bytes, so its hash differs from the one the sender printed and it cannot decrypt. That is
+                    // the probe, explained by its length; at most as many arrivals as probes were sent count so.
+                    r.probeTruncated++;
                 } else {
                     r.unexplained++;
                 }
@@ -268,6 +276,8 @@ public final class EncryptionAssessment {
                 + "requests the harness started)"));
         out.add(new Measurement(p + "wake_fetch_result", r.wakeFetchOk ? "ok" : "failed or no wake"));
         out.add(new Measurement(p + "garbage_matched_by_hash", r.garbageMatched + ", probes matched " + r.probeMatched
+                + ", over-limit probes that arrived truncated to " + Rfc8291.RECORD_SIZE + " bytes (accepted, not refused; "
+                + "undecryptable, not garbage, not a failure) " + r.probeTruncated
                 + ", unexplained undecryptable " + r.unexplained));
         out.add(new Measurement(p + "sender_summary", r.sender == null ? "not recorded" : r.sender.line()));
         if (!r.missing.isEmpty()) {
