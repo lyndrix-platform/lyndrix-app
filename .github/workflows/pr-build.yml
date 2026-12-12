@@ -35,7 +35,11 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
+      # The action's default package list names "tools", which the SDK repository no longer offers
+      # (sdkmanager fails with "Failed to find package 'tools'"); platform-tools is all it needs to install.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - uses: gradle/actions/setup-gradle@v4
         with:
