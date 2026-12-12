@@ -14,14 +14,17 @@ the origin the WebView loads *is* the backend. Switching the origin therefore re
 together — same-origin, no CORS, no auth-cookie rework. That switch is exposed as a native-only
 **Settings → App** tab inside `lyndrix-ui`.
 
-One Capacitor project produces **two installable flavors**:
+One Capacitor project produces **two installable app flavors** (plus the `g0` test harness below):
 
 | Flavor | applicationId | Default origin (`DEFAULT_SERVER_URL`) | App name |
 |---|---|---|---|
 | **prod** | `de.famfeser.lyndrix` | `https://mngm.int.fam-feser.de` | Lyndrix |
 | **dev** | `de.famfeser.lyndrix.dev` | `https://ui.dev.int.fam-feser.de` | Lyndrix Dev |
 
-Both can coexist on one device. **prod's `applicationId` must never change** — same id + same
+Both can coexist on one device. A third flavor, **g0** (`de.famfeser.lyndrix.g0`, "Lyndrix G0"), is a
+native real-device test harness, not a product: no WebView, no server, own launcher screen. Its code,
+manifest and permissions live only in `android/app/src/g0/` (JVM tests in `src/testG0/`); see
+`docs/g0/CHECKLIST.md`. **prod's `applicationId` must never change** — same id + same
 keystore is what lets existing installs update in place.
 
 ## Source of truth & what's generated
@@ -94,6 +97,12 @@ ANDROID_KEYSTORE_PASSWORD=... ANDROID_KEY_PASSWORD=... ./build.sh
 assembleDevRelease`. The same `android.keystore` (alias `lyndrix`) signs both flavors.
 
 Useful flavored Gradle tasks: `assembleProdDebug`, `assembleDevRelease`, `bundleProdRelease`, etc.
+
+## Pull-request CI
+
+`.github/workflows/pr-build.yml` runs on pull requests and on pushes to `test/**`: debug APKs of all
+three flavors, `test{Prod,Dev,G0}DebugUnitTest`, `lint{Prod,Dev,G0}Debug`, and uploads the g0 debug APK
+(`lyndrix-g0-debug-apk`). No secrets; `contents: read` only.
 
 ## Release (CI / tag-driven)
 
