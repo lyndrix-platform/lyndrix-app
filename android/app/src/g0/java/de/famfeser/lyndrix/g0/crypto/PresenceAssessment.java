@@ -16,8 +16,9 @@ import java.util.Map;
  *       authenticated; an inconclusive result does not count);</li>
  *   <li>at least one signature through the prompt that verified with the public key;</li>
  *   <li>at least one prompt started from a notification that was posted while the phone was locked,
- *       with the lock state recorded at post time and at signing time, and that produced a verified
- *       signature.</li>
+ *       with the phone still locked when the prompt appeared (a run where the tester unlocked first is
+ *       recorded as "unlocked first" and does not count), the lock state recorded at post time, at prompt
+ *       start and at signing, and a verified signature.</li>
  * </ol>
  * A measured deviation gives FAIL (the design's assumption is false) or CHANGED (it works differently);
  * evidence that was simply not collected yet gives NOT_RUN. Every verdict lists its reasons.
@@ -42,6 +43,9 @@ public final class PresenceAssessment {
     public static final String NOTIF_B_VERIFIED = "notif.B.verified";
     public static final String POSTED_DEVICE_LOCKED = "posted_device_locked";
     public static final String LOCK_AT_SIGNING = "device_locked_at_signing";
+    public static final String LOCKED_AT_PROMPT = "device_locked_at_start";
+    /** Wording used when the API level cannot tell TEE and StrongBox apart (below API 31). */
+    public static final String BACKING_UNDISTINGUISHABLE = "TEE or StrongBox not distinguishable on this API level";
 
     public final Verdict verdict;
     public final List<String> reasons;
@@ -199,13 +203,19 @@ public final class PresenceAssessment {
     private static void checkLockedNotification(Map<String, String> m, List<String> changed, List<String> open) {
         boolean lockedAndVerified = false;
         boolean lockedPosted = false;
+        boolean unlockedFirst = false;
         for (String v : new String[] {"A", "B"}) {
             String p = "notif." + v + ".";
             if (!"true".equals(m.get(p + POSTED_DEVICE_LOCKED))) {
                 continue;
             }
             lockedPosted = true;
-            if ("true".equals(m.get(p + "verified")) && m.get(p + LOCK_AT_SIGNING) != null) {
+            if ("false".equals(m.get(p + LOCKED_AT_PROMPT))) {
+                unlockedFirst = true; // posted locked, but the phone was unlocked before the prompt appeared
+                continue;
+            }
+            if ("true".equals(m.get(p + LOCKED_AT_PROMPT)) && "true".equals(m.get(p + "verified"))
+                    && m.get(p + LOCK_AT_SIGNING) != null) {
                 lockedAndVerified = true;
             } else if ("false".equals(m.get(p + "signed"))) {
                 changed.add("variant " + v + ", posted while locked, gave no signature: " + m.get(p + "failure"));
@@ -216,6 +226,9 @@ public final class PresenceAssessment {
         }
         if (!lockedPosted) {
             open.add("locked case: no notification prompt run with a notification posted while the phone was locked (5a/5b)");
+        } else if (unlockedFirst) {
+            open.add("locked case: the phone was unlocked first (recorded as unlocked first), so the prompt did not appear "
+                    + "on a locked phone; use variant B and tap the action without unlocking (5b)");
         } else {
             open.add("locked case: the notification posted while locked gave no verified signature with the lock state at signing");
         }

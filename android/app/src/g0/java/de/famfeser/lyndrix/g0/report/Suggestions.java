@@ -29,17 +29,19 @@ public final class Suggestions {
         r.setDecisionState(suggested, because, source, note);
     }
 
-    /** True if the tester's verdict differs from what the measurements suggested. */
+    /**
+     * True if the tester's verdict is not backed by a measured suggestion: it differs from the suggestion,
+     * or no test has proposed anything at all.
+     */
     public static boolean overridesSuggestion(ItemRecord r) {
         return SOURCE_TESTER.equals(r.resultSource())
-                && r.suggested() != null
                 && r.verdict() != Verdict.NOT_RUN
-                && r.verdict() != r.suggested();
+                && (r.suggested() == null || r.verdict() != r.suggested());
     }
 
-    /** Whether choosing {@code v} now needs a reason (it contradicts the suggestion). */
+    /** Whether choosing {@code v} now needs a reason: it contradicts the suggestion, or there is none. */
     public static boolean needsOverrideNote(ItemRecord r, Verdict v) {
-        return r.suggested() != null && v != Verdict.NOT_RUN && v != r.suggested();
+        return v != Verdict.NOT_RUN && (r.suggested() == null || v != r.suggested());
     }
 
     /**
@@ -58,8 +60,7 @@ public final class Suggestions {
         } else if (v == Verdict.NOT_RUN) {
             r.setDecisionState(r.suggested(), r.suggestedBecause(), "", "");
         } else {
-            r.setDecisionState(r.suggested(), r.suggestedBecause(),
-                    r.suggested() == null ? SOURCE_TESTER : SOURCE_SUGGESTED, "");
+            r.setDecisionState(r.suggested(), r.suggestedBecause(), SOURCE_SUGGESTED, "");
         }
         return true;
     }
@@ -79,7 +80,8 @@ public final class Suggestions {
     public static String describe(ItemRecord r) {
         String label = r.verdict().label();
         if (overridesSuggestion(r)) {
-            return label + " (tester overrides " + r.suggested().label() + ")";
+            return label + (r.suggested() == null ? " (tester override, no measured suggestion)"
+                    : " (tester overrides " + r.suggested().label() + ")");
         }
         return label;
     }

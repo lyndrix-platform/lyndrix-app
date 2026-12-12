@@ -77,7 +77,7 @@ jobs:
           EXPECTED=ca1043fc0f20c056eb804e2aebdfd47cab9b0ff764ce8b55fbc2221111106ad4
           "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/signer.txt
           grep -q "certificate SHA-256 digest: $EXPECTED" /tmp/signer.txt
-          keytool -list -keystore android/app/src/g0/g0-test-only.keystore -storetype pkcs12 -storepass g0-test-only | head -5
+          keytool -list -keystore android/app/src/g0/g0-test-only.keystore -storetype pkcs12 -storepass g0-test-only
           "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/manifest.txt
           grep -i 'uses-permission' -A1 /tmp/manifest.txt | grep -o 'android.permission.[A-Z_]*' | sort -u
           if grep -q 'android.permission.INTERNET' /tmp/manifest.txt; then echo "INTERNET permission present"; exit 1; fi

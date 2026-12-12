@@ -1,6 +1,7 @@
 package de.famfeser.lyndrix.g0.crypto;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import de.famfeser.lyndrix.g0.report.Verdict;
@@ -27,6 +28,7 @@ public class PresenceAssessmentTest {
         m.put("sign.verified", "true");
         m.put("sign.second_use_refused", "true");
         m.put("notif.B.posted_device_locked", "true");
+        m.put("notif.B.device_locked_at_start", "true");
         m.put("notif.B.verified", "true");
         m.put("notif.B.device_locked_at_signing", "false");
         return m;
@@ -170,9 +172,53 @@ public class PresenceAssessmentTest {
     }
 
     @Test
+    public void unlockedFirstDoesNotSatisfyTheLockedCase() {
+        Map<String, String> m = passing();
+        m.put("notif.B.device_locked_at_start", "false"); // posted locked, tester unlocked before the prompt
+        m.put("notif.B.unlocked_first", "true");
+        PresenceAssessment a = eval(m);
+        assertEquals(Verdict.NOT_RUN, a.verdict);
+        assertTrue(reasons(a), reasons(a).contains("unlocked first"));
+        // a second variant that stayed locked rescues the criterion
+        m.put("notif.A.posted_device_locked", "true");
+        m.put("notif.A.device_locked_at_start", "true");
+        m.put("notif.A.verified", "true");
+        m.put("notif.A.device_locked_at_signing", "false");
+        assertEquals(Verdict.PASS, eval(m).verdict);
+    }
+
+    @Test
+    public void lockStateAtPromptStartMustBeRecorded() {
+        Map<String, String> m = passing();
+        m.remove("notif.B.device_locked_at_start");
+        assertEquals(Verdict.NOT_RUN, eval(m).verdict);
+    }
+
+    @Test
+    public void belowApi31TheBackingIsNotGuessed() {
+        Map<String, String> m = passing();
+        m.remove("keyinfo.security_level");
+        m.put("keyinfo.inside_secure_hardware", "true");
+        m.put("key.hardware_backing", "hardware-backed; " + PresenceAssessment.BACKING_UNDISTINGUISHABLE);
+        PresenceAssessment a = eval(m);
+        assertEquals(reasons(a), Verdict.PASS, a.verdict);
+        assertTrue(reasons(a), reasons(a).contains("TEE or StrongBox not distinguishable on this API level"));
+    }
+
+    @Test
+    public void noStepOfTheOptionalSecuritySectionIsRequired() {
+        // the passing record holds no key_check line and no fingerprint/lock change evidence
+        Map<String, String> m = passing();
+        for (String k : m.keySet()) {
+            assertFalse(k, k.startsWith("key_check"));
+        }
+        assertEquals(Verdict.PASS, eval(m).verdict);
+    }
+
+    @Test
     public void lockedRunOfVariantAAlsoCounts() {
         Map<String, String> m = passing();
-        for (String k : new String[] {"posted_device_locked", "verified", "device_locked_at_signing"}) {
+        for (String k : new String[] {"posted_device_locked", "verified", "device_locked_at_signing", "device_locked_at_start"}) {
             m.put("notif.A." + k, m.remove("notif.B." + k));
         }
         assertEquals(Verdict.PASS, eval(m).verdict);

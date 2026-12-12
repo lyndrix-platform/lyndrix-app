@@ -13,7 +13,8 @@ import java.util.Map;
  *
  * <p>Recognition passes only when an on-device German recognizer exists and at least
  * {@link #MIN_OFFLINE_RUNS} runs were made with the phone offline (network state read at the start
- * <em>and</em> at the end of every run) and every one of those runs produced a final text. All offline
+ * <em>and</em> at the end of every run), every one of those runs produced a non-empty final text and the
+ * tester confirmed per run that the text matches what was said ("text matches what I said", yes/no). All offline
  * runs are used, never the best one. Latency (end of speech to final text) is reported as median and
  * worst; the design (ADR-0013, index.md section 4) sets no number for on-device speech, so the latency
  * criterion is reported as "no threshold in the design" and is not invented here. The word error rate
@@ -27,6 +28,9 @@ public final class SpeechAssessment {
     public static final String STT_GERMAN_SUPPORTED = "stt.german.supported_on_device";
     public static final String TTS_OFFLINE_VOICES = "tts.german_offline_voices";
     public static final String TTS_OFFLINE_SPOKE = "tts.offline.spoke_ok";
+
+    /** Per-run answer of the tester to "does the text match what you said?" (suffix of stt.run<N>.). */
+    public static final String TEXT_MATCHES = "text_matches_what_i_said";
 
     /** Offline recognition runs the pass rule needs. */
     public static final int MIN_OFFLINE_RUNS = 5;
@@ -42,8 +46,12 @@ public final class SpeechAssessment {
         /** Runs whose network state changed between start and end (not counted as offline). */
         public int mixedRuns;
         public int offlineRuns;
+        /** Offline runs with a non-empty final text that the tester confirmed as matching (these count). */
         public int offlineWithText;
+        /** Offline runs with an error, an empty text, or a text the tester said does not match. */
         public int offlineErrors;
+        /** Offline runs with a text that still waits for the tester's yes/no (do not count yet). */
+        public int offlineUnconfirmed;
         public final List<Double> offlineWer = new ArrayList<>();
         public final List<Double> offlineLatencyMs = new ArrayList<>();
 
@@ -70,8 +78,9 @@ public final class SpeechAssessment {
             m.put("stt.summary.online_runs", String.valueOf(onlineRuns));
             m.put("stt.summary.mixed_network_runs_not_counted", String.valueOf(mixedRuns));
             m.put("stt.summary.offline_runs", offlineRuns + " (needed: " + MIN_OFFLINE_RUNS + ")");
-            m.put("stt.summary.offline_runs_with_final_text", String.valueOf(offlineWithText));
-            m.put("stt.summary.offline_runs_with_error", String.valueOf(offlineErrors));
+            m.put("stt.summary.offline_runs_counted", offlineWithText + " (non-empty final text, tester confirmed it matches)");
+            m.put("stt.summary.offline_runs_failed", offlineErrors + " (error, empty text or text does not match)");
+            m.put("stt.summary.offline_runs_unconfirmed", String.valueOf(offlineUnconfirmed));
             m.put("stt.summary.offline_wer_median_all_runs", fmt(medianWer(), 3) + " (reported, not a pass criterion)");
             m.put("stt.summary.offline_wer_worst", fmt(worstWer(), 3));
             m.put("stt.summary.offline_latency_runs_measured", String.valueOf(offlineLatencyMs.size()));
@@ -152,7 +161,17 @@ public final class SpeechAssessment {
                 continue;
             }
             s.offlineRuns++;
-            if (run.containsKey("error") || !run.containsKey("final_text")) {
+            String text = run.get("final_text");
+            if (run.containsKey("error") || text == null || text.trim().isEmpty()) {
+                s.offlineErrors++;
+                continue;
+            }
+            String matches = run.get(TEXT_MATCHES);
+            if (matches == null) {
+                s.offlineUnconfirmed++;
+                continue;
+            }
+            if (!"true".equals(matches)) {
                 s.offlineErrors++;
                 continue;
             }
@@ -183,22 +202,28 @@ public final class SpeechAssessment {
             return Verdict.FAIL;
         }
         SttStats s = stats(m);
-        if (s.offlineRuns < MIN_OFFLINE_RUNS) {
-            why.add("STT: " + s.offlineRuns + " of " + MIN_OFFLINE_RUNS + " required offline runs recorded"
+        if (s.offlineWithText < MIN_OFFLINE_RUNS) {
+            why.add("STT: " + s.offlineWithText + " of " + MIN_OFFLINE_RUNS
+                    + " required offline runs counted (non-empty final text confirmed as matching)"
+                    + (s.offlineUnconfirmed > 0 ? "; " + s.offlineUnconfirmed + " run(s) wait for the yes/no question" : "")
                     + (s.mixedRuns > 0 ? " (" + s.mixedRuns + " run(s) changed network state and do not count)" : "")
                     + (s.offlineErrors > 0 ? "; " + s.offlineErrors + " offline run(s) ended with an error" : ""));
             return Verdict.NOT_RUN;
         }
+        if (s.offlineUnconfirmed > 0) {
+            why.add("STT: " + s.offlineUnconfirmed + " offline run(s) still wait for the tester's yes/no (text matches what I said)");
+            return Verdict.NOT_RUN;
+        }
         if (s.offlineErrors > 0) {
             why.add("STT: " + s.offlineErrors + " of " + s.offlineRuns
-                    + " offline runs ended without a final text (all runs count, not the best one)");
+                    + " offline runs failed (error, empty text or text not matching; all runs count, not the best one)");
             return Verdict.CHANGED;
         }
         if (s.offlineLatencyMs.isEmpty()) {
             why.add("STT: no end-of-speech to final-text latency could be measured (no onEndOfSpeech callback)");
             return Verdict.CHANGED;
         }
-        why.add("STT: " + s.offlineRuns + " offline runs, all with a final text; latency end of speech to final median "
+        why.add("STT: " + s.offlineRuns + " offline runs, all with a confirmed final text; latency end of speech to final median "
                 + fmt(s.medianLatencyMs(), 0) + " ms, worst " + fmt(s.worstLatencyMs(), 0) + " ms (latency criterion: "
                 + LATENCY_CRITERION + "); word error rate median " + fmt(s.medianWer(), 3) + ", worst "
                 + fmt(s.worstWer(), 3) + " (reported, not a criterion)");

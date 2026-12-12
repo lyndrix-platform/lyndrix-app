@@ -73,6 +73,7 @@ public class SpeechTest {
             return;
         }
         m.put(p + "final_text", "wie wird das wetter morgen in berlin");
+        m.put(p + "text_matches_what_i_said", "true");
         m.put(p + "word_error_rate", wer);
         m.put(p + "end_of_speech_to_final_ms", latency);
     }
@@ -102,6 +103,41 @@ public class SpeechTest {
     }
 
     @Test
+    public void emptyTextOrNotMatchingTextDoesNotCountTowardFive() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 5);
+        m.put("stt.run5.text_matches_what_i_said", "false");
+        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
+        assertEquals(Verdict.NOT_RUN, a.stt);
+        assertEquals(4, SpeechAssessment.stats(m).offlineWithText);
+        assertEquals(1, SpeechAssessment.stats(m).offlineErrors);
+        // six runs, one rejected: five count, but all runs count, so not a clean pass
+        offlineRuns(m, 4);
+        run(m, 5, true, true, "0.1", "300", false);
+        m.put("stt.run5.text_matches_what_i_said", "false");
+        run(m, 6, true, true, "0.1", "300", false);
+        assertEquals(Verdict.CHANGED, SpeechAssessment.evaluate(m).stt);
+
+        Map<String, String> e = ready();
+        offlineRuns(e, 5);
+        e.put("stt.run3.final_text", "   ");
+        assertEquals(Verdict.NOT_RUN, SpeechAssessment.evaluate(e).stt);
+    }
+
+    @Test
+    public void aRunWaitsForTheTestersConfirmation() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 5);
+        m.remove("stt.run2.text_matches_what_i_said");
+        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
+        assertEquals(Verdict.NOT_RUN, a.stt);
+        assertEquals(1, SpeechAssessment.stats(m).offlineUnconfirmed);
+        assertEquals(4, SpeechAssessment.stats(m).offlineWithText);
+        m.put("stt.run2.text_matches_what_i_said", "true");
+        assertEquals(Verdict.PASS, SpeechAssessment.evaluate(m).stt);
+    }
+
+    @Test
     public void fewerThanFiveOfflineRunsIsNotRun() {
         Map<String, String> m = ready();
         offlineRuns(m, 4);
@@ -124,8 +160,8 @@ public class SpeechTest {
     @Test
     public void everyOfflineRunCountsNotTheBestOne() {
         Map<String, String> m = ready();
-        offlineRuns(m, 4);
-        run(m, 5, true, true, "0.9", "900", true); // a failed run among good ones
+        offlineRuns(m, 5);
+        run(m, 6, true, true, "0.9", "900", true); // a failed run among good ones
         SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
         assertEquals(Verdict.CHANGED, a.stt);
         assertTrue(a.reasons.toString(), a.reasons.toString().contains("all runs count"));

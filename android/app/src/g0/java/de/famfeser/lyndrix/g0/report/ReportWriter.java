@@ -103,8 +103,8 @@ public final class ReportWriter {
                         .append(r.suggestedBecause()).append("\n\n");
             }
             if (Suggestions.overridesSuggestion(r)) {
-                sb.append("**Tester override:** the result above was chosen by the tester against the measured ")
-                        .append("suggestion. Reason given: ").append(r.overrideNote()).append("\n\n");
+                sb.append("**Tester override:** the result above was chosen by the tester without a ")
+                        .append("matching measured suggestion. Reason given: ").append(r.overrideNote()).append("\n\n");
             }
             appendMeasurements(sb, r);
             if (!r.notes().isEmpty()) {

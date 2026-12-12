@@ -50,28 +50,36 @@ final class Presence13Item extends G0Item {
 
     @Override
     public String steps() {
-        return "Preparation: a screen lock (PIN, pattern or password) and at least one fingerprint or face "
+        return "A PASS never needs a change to a phone setting. The standard run below changes none. "
+                + "Preparation: a screen lock (PIN, pattern or password) and at least one fingerprint or face "
                 + "must be set on the phone. Allow notifications for this app when asked.\n\n"
-                + "Standard run:\n"
+                + "STANDARD RUN (changes no setting)\n"
                 + "1. Tap \"1a. Inspect\", then \"1b. Generate key\". Read the security level and StrongBox lines.\n"
                 + "2. Tap \"2a. Sign with the prompt\" and authenticate. Then tap \"2b. Sign without authentication\": "
                 + "it must say refused because the user is not authenticated (\"inconclusive\" means the test did not "
                 + "prove anything: generate the key and run it again).\n"
                 + "3. Tap \"3. Record attestation chain\".\n"
-                + "4. Phone unlocked: tap \"4a. Notification A now\", pull down the shade, tap the action and "
-                + "authenticate. Repeat with \"4b\" (variant B).\n"
-                + "5. Phone LOCKED (required for a pass): tap \"5a. Notification A in 20 s\", press the side key to "
-                + "lock the phone at once and wait. When the notification shows on the lock screen, tap its action. "
-                + "Write into the notes what you saw and had to do (unlock first? one prompt or two? which screen?). "
-                + "Repeat with \"5b\". The run only counts if the app recorded the phone as locked when the "
-                + "notification was posted.\n"
-                + "6. New fingerprint (changes your phone's security, read the warning in docs/g0/CHECKLIST.md first): "
-                + "add one more fingerprint in the settings, come back, tap \"6/7. Check the key\", then \"2a\" again. "
-                + "Remove the extra fingerprint afterwards.\n"
-                + "7. OPTIONAL, do not run on a phone in daily use: removing the screen lock deletes fingerprints, "
-                + "payment cards, Secure Folder content and the authentication-bound keys of other apps. Skip it "
-                + "and leave this step as not run.\n"
-                + "8. Set the result. In the notes: which steps you ran and anything unexpected.";
+                + "4. Phone unlocked: tap \"4a. Notification A now\", pull down the shade, tap the action "
+                + "and authenticate. Repeat with \"4b\" (variant B).\n"
+                + "5. Phone LOCKED (required for a pass): tap \"5b. Notification B in 20 s\", press the side key to "
+                + "lock the phone at once and wait until it is locked and the notification shows on the lock "
+                + "screen. Tap its action WITHOUT unlocking first. If you unlock first, the run is recorded as "
+                + "\"unlocked first\" and does not count. Write into the notes what you saw and had to do. "
+                + "Repeat with \"5a\" (variant A, which normally makes you unlock first).\n"
+                + "6. Set the result. In the notes: which steps you ran and anything unexpected.\n\n"
+                + "OPTIONAL SECURITY STEPS (change a phone setting; skip them, a pass does not need them)\n"
+                + "O1. Add a fingerprint - optional, changes a phone setting, reversible. Side effects: Android may "
+                + "invalidate keys of other apps that are bound to your fingerprints, and apps may ask you to sign "
+                + "in again. Undo: delete the extra fingerprint in the phone's settings (Security / Biometrics / "
+                + "Fingerprints); invalidated keys of other apps cannot be restored, the app asks you to set it up "
+                + "again. Do it last: add the fingerprint, come back, tap \"O1/O2. Check the key\", then \"2a\" again. "
+                + "If the key was invalidated, run \"1b\" again.\n"
+                + "O2. Remove the screen lock - DO NOT RUN ON A PHONE IN DAILY USE. It deletes all enrolled "
+                + "fingerprints and face data, payment cards and tokens (Wallet/Pay), Secure Folder content, passkeys "
+                + "and the authentication-bound keys of other apps, and setting the lock again does not bring them "
+                + "back. Restore: set the lock again, enrol fingerprints again, re-add payment cards, restore the "
+                + "Secure Folder from a backup, check every app that signs in with biometrics. Skip it and leave it "
+                + "as not run unless this is a spare phone or everything is backed up.";
     }
 
     @Override
@@ -99,7 +107,7 @@ final class Presence13Item extends G0Item {
                 action("4b. Notification B now", h -> notifyNow(h, "B")),
                 action("5a. Notification A in 20 s (lock the phone now)", h -> notifyLater(h, "A")),
                 action("5b. Notification B in 20 s (lock the phone now)", h -> notifyLater(h, "B")),
-                action("6/7. Check the key (after step 6 or the optional step 7)", this::checkKey));
+                action("O1/O2. Check the key (only after an optional security step)", this::checkKey));
     }
 
     /** Result prefixes that belong to one generated key; a new key must not inherit any of them. */

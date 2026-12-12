@@ -38,6 +38,13 @@ public interface ItemHost {
         void onText(String text);
     }
 
+    interface YesNoResult {
+        void onAnswer(boolean yes);
+    }
+
+    /** Asks a yes/no question that cannot be dismissed and reports the answer on the main thread. */
+    void askYesNo(String title, String message, YesNoResult callback);
+
     /** Removes every measurement whose key starts with one of the prefixes (stale evidence of an earlier run). */
     void removePrefixes(String... prefixes);
 

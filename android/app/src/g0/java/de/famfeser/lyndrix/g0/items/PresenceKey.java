@@ -17,6 +17,7 @@ import androidx.fragment.app.FragmentActivity;
 import de.famfeser.lyndrix.g0.crypto.CryptoHarness;
 import de.famfeser.lyndrix.g0.crypto.Hex;
 import de.famfeser.lyndrix.g0.crypto.P256;
+import de.famfeser.lyndrix.g0.crypto.PresenceAssessment;
 import de.famfeser.lyndrix.g0.crypto.PresenceStatements;
 import de.famfeser.lyndrix.g0.crypto.UnauthenticatedUse;
 import de.famfeser.lyndrix.g0.report.ItemRecord.Measurement;
@@ -202,7 +203,7 @@ final class PresenceKey {
             } else {
                 out.add(new Measurement("keyinfo.inside_secure_hardware", String.valueOf(info.isInsideSecureHardware())));
                 out.add(new Measurement("key.hardware_backing", info.isInsideSecureHardware()
-                        ? "hardware (TEE or StrongBox; not distinguishable below API 31)" : "SOFTWARE"));
+                        ? "hardware-backed; " + PresenceAssessment.BACKING_UNDISTINGUISHABLE : "SOFTWARE"));
             }
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
             out.add(new Measurement("keyinfo.error", e.toString()));

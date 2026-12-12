@@ -60,7 +60,8 @@ final class Speech12Item extends G0Item {
                 + "Target: usable quality, latency within the voice budget, works offline.\n\n"
                 + "Pass for recognition needs at least " + SpeechAssessment.MIN_OFFLINE_RUNS + " German runs with the "
                 + "phone offline (the network state is read at the start and at the end of every run; a run in "
-                + "which the connection came back does not count), each with a final text. All offline runs are "
+                + "which the connection came back does not count), each with a non-empty final text that you "
+                + "confirm after the run (\"Does the text match what you said?\", Yes or No). All offline runs are "
                 + "used, not the best one. The report gives the median and the worst time from end of speech to "
                 + "final text. The design sets no number for this latency on the phone, so the criterion is "
                 + "reported as \"" + SpeechAssessment.LATENCY_CRITERION + "\". The word error rate against \""
@@ -79,7 +80,8 @@ final class Speech12Item extends G0Item {
                 + "3. Online (optional comparison): tap button 3 \"Recognise German\", allow the microphone, read "
                 + "the reference sentence at normal volume. Do it twice.\n"
                 + "4. Switch on flight mode (Wi-Fi and mobile data off) and stay in it. Tap button 3 and read the "
-                + "sentence, five times or more. Wait until each run says finished before the next. Keep the "
+                + "sentence, five times or more. Wait until each run says finished and answer the question "
+                + "\"Does the text match what you said?\" (a run counts only with Yes) before the next. Keep the "
                 + "phone offline until the last run has finished.\n"
                 + "5. Still offline: tap button 4 \"Speak with the best offline German voice\" and button 5 "
                 + "\"Speak with the default voice\". For the audio focus check start music in another app first "
@@ -408,6 +410,15 @@ final class Speech12Item extends G0Item {
             writeTimings(now);
             host.put(prefix + "result", "final text received");
             finish();
+            if (!text.trim().isEmpty()) {
+                // A run counts only if the tester confirms the recognised text is what was said.
+                host.askYesNo("Does the text match what you said?",
+                        "Recognised: \"" + text + "\"\nReference: \"" + REFERENCE_SENTENCE + "\"\n\n"
+                                + "Answer Yes only if this is what you said.", yes -> {
+                            host.put(prefix + SpeechAssessment.TEXT_MATCHES, String.valueOf(yes));
+                            evaluate(host);
+                        });
+            }
         }
 
         @Override

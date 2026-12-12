@@ -153,7 +153,9 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
         saveNotes();
         if (Suggestions.needsOverrideNote(record, v)) {
             // The measurements point elsewhere: allowed, but recorded as an override with a reason.
-            askText("Override: the measurements suggest \"" + record.suggested().label() + "\"",
+            askText(record.suggested() == null
+                            ? "Override: no test has measured a result yet"
+                            : "Override: the measurements suggest \"" + record.suggested().label() + "\"",
                     "Why do you set \"" + v.label() + "\" instead? (required)", text -> {
                         if (Suggestions.choose(record, v, text, System.currentTimeMillis())) {
                             store.save(record);
@@ -177,7 +179,7 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             why.append("No measured suggestion yet.");
         }
         if (Suggestions.overridesSuggestion(record)) {
-            why.append("\nTester override, reason: ").append(record.overrideNote());
+            why.append("\nTester override (no measurement behind it), reason: ").append(record.overrideNote());
         }
         suggestionView.setText(why.toString());
         StringBuilder sb = new StringBuilder();
@@ -282,6 +284,17 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             }));
             dialog.show();
         });
+    }
+
+    @Override
+    public void askYesNo(String title, String message, ItemHost.YesNoResult callback) {
+        onMain(() -> new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton("Yes", (d, w) -> callback.onAnswer(true))
+                .setNegativeButton("No", (d, w) -> callback.onAnswer(false))
+                .show());
     }
 
     @Override

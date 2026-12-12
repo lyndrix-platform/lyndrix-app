@@ -60,11 +60,23 @@ public class SuggestionsTest {
     }
 
     @Test
-    public void choosingWithoutAnySuggestionNeedsNoReason() {
+    public void choosingWithoutAnySuggestionIsAnOverrideWithAMandatoryNote() {
         ItemRecord r = new ItemRecord("x", "x");
-        assertFalse(Suggestions.needsOverrideNote(r, Verdict.PASS));
-        assertTrue(Suggestions.choose(r, Verdict.PASS, "", 1));
+        assertTrue(Suggestions.needsOverrideNote(r, Verdict.PASS));
+        assertFalse(Suggestions.choose(r, Verdict.PASS, " ", 1));
+        assertEquals(Verdict.NOT_RUN, r.verdict());
+        assertTrue(Suggestions.choose(r, Verdict.PASS, "checked by hand", 2));
         assertEquals(Suggestions.SOURCE_TESTER, r.resultSource());
+        assertTrue(Suggestions.overridesSuggestion(r));
+        assertEquals("checked by hand", r.overrideNote());
+        assertEquals("pass (tester override, no measured suggestion)", Suggestions.describe(r));
+    }
+
+    @Test
+    public void notRunNeedsNoReasonEvenWithoutSuggestion() {
+        ItemRecord r = new ItemRecord("x", "x");
+        assertFalse(Suggestions.needsOverrideNote(r, Verdict.NOT_RUN));
+        assertTrue(Suggestions.choose(r, Verdict.NOT_RUN, "", 1));
         assertFalse(Suggestions.overridesSuggestion(r));
     }
 
@@ -104,7 +116,9 @@ public class SuggestionsTest {
         Suggestions.resetSuggestion(r, 5);
         assertEquals(Verdict.PASS, r.verdict());
         assertNull(r.suggested());
-        assertFalse(Suggestions.overridesSuggestion(r));
+        // the tester's verdict now stands without any measured suggestion: still flagged, note kept
+        assertTrue(Suggestions.overridesSuggestion(r));
+        assertEquals("why", r.overrideNote());
     }
 
     @Test

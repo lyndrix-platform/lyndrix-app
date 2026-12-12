@@ -90,6 +90,15 @@ public class PresencePromptActivity extends AppCompatActivity {
         }
         rec.put(p + "keyguard_locked_at_start", String.valueOf(km.isKeyguardLocked()), now);
         rec.put(p + "device_locked_at_start", String.valueOf(km.isDeviceLocked()), now);
+        // A run posted while locked only counts as the locked case if the phone was still locked when the prompt
+        // appeared; if the tester unlocked first (the normal route for variant A), it is recorded as "unlocked first".
+        boolean postedLocked = false;
+        for (Measurement m : rec.measurements()) {
+            if (m.key.equals(p + "posted_device_locked")) {
+                postedLocked = "true".equals(m.value);
+            }
+        }
+        rec.put(p + "unlocked_first", String.valueOf(postedLocked && !km.isDeviceLocked()), now);
         rec.put(p + "screen_interactive_at_start", String.valueOf(pm.isInteractive()), now);
         store.save(rec);
         PresenceKey.signWithPrompt(this, "Confirm approval (variant " + variant() + ")", (st, outcome) -> {
