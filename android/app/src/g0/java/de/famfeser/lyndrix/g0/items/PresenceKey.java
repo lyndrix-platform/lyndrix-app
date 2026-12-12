@@ -182,8 +182,10 @@ final class PresenceKey {
                     String.valueOf(info.isUserAuthenticationRequirementEnforcedBySecureHardware())));
             out.add(new Measurement("keyinfo.validity_duration_seconds",
                     String.valueOf(info.getUserAuthenticationValidityDurationSeconds())));
-            out.add(new Measurement("keyinfo.invalidated_by_biometric_enrollment",
-                    String.valueOf(info.isInvalidatedByBiometricEnrollment())));
+            if (Build.VERSION.SDK_INT >= 24) {
+                out.add(new Measurement("keyinfo.invalidated_by_biometric_enrollment",
+                        String.valueOf(info.isInvalidatedByBiometricEnrollment())));
+            }
             if (Build.VERSION.SDK_INT >= 30) {
                 out.add(new Measurement("keyinfo.authentication_type_mask", String.valueOf(info.getUserAuthenticationType())
                         + " (1 = device credential, 2 = biometric)"));
