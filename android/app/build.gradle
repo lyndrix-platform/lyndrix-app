@@ -82,7 +82,6 @@ android {
             // Identifies the exact build in exported reports. CI passes the head commit of the tested branch in
             // G0_COMMIT (GITHUB_SHA of a pull_request run is a merge commit, not the branch head); "local" otherwise.
             buildConfigField "String", "G0_COMMIT", '"' + (System.getenv("G0_COMMIT") ?: System.getenv("GITHUB_SHA") ?: "local") + '"'
-            signingConfig signingConfigs.g0test
         }
     }
 
@@ -98,6 +97,16 @@ android {
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
+        }
+    }
+}
+
+// The debug build type brings its own (per-machine) debug signing config, which wins over a flavor's. Set the
+// fixed test key on the g0 variants explicitly; prod and dev are not touched.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.flavorName == "g0") {
+            variant.signingConfig.setConfig(android.signingConfigs.g0test)
         }
     }
 }
