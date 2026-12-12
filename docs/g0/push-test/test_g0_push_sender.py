@@ -131,11 +131,25 @@ class SubscriptionTest(unittest.TestCase):
             sender.Subscription("http://192.0.2.10/up1", RFC_EXAMPLE_RECEIVER_PUBLIC, "AAAA")
 
 
-BASE = ["--endpoint", "http://192.0.2.10:8080/upAbCdEfGh0123?up=1", "--p256dh", RFC_EXAMPLE_RECEIVER_PUBLIC,
+SERVER = "http://192.0.2.10:8080"
+BASE = ["--server", SERVER, "--endpoint", SERVER + "/upAbCdEfGh0123?up=1", "--p256dh", RFC_EXAMPLE_RECEIVER_PUBLIC,
         "--auth", RFC_EXAMPLE_AUTH]
 
 
-def run_command(argv, statuses, token=""):
+def fake_fetch_date_factory(offset_ms):
+    """A server whose clock is ``offset_ms`` behind this device; polled every 80 ms with 20 ms round trips."""
+    state = {"t": 1_700_000_000_350}
+
+    def fetch(url):
+        before = state["t"]
+        after = before + 20
+        state["t"] += 100
+        server_at_request = before + 10 - offset_ms
+        return before, after, (server_at_request // 1000) * 1000
+    return fetch
+
+
+def run_command(argv, statuses, token="", clock_offset=2500):
     """Runs the sender with a fake network; returns (printed text, list of (method, url, headers, body))."""
     calls = []
     queue = list(statuses)
@@ -147,6 +161,7 @@ def run_command(argv, statuses, token=""):
     out = io.StringIO()
     env = {sender.TOKEN_ENV: token} if token else {}
     with mock.patch.object(sender, "http", fake_http), mock.patch.dict("os.environ", env, clear=False), \
+            mock.patch.object(sender, "fetch_date", fake_fetch_date_factory(clock_offset)), \
             mock.patch.object(sender.time, "sleep", lambda s: None), redirect_stdout(out):
         sender.main(argv)
     return out.getvalue(), calls
@@ -188,11 +203,11 @@ class EncryptedTest(unittest.TestCase):
         statuses = [200, 200, 200, 413, 200, 200, 200, 200, 200, 200, 200, 413]
         text, calls = run_command(["encrypted"] + BASE + ["--run", "r2"], statuses)
         self.assertEqual(12, len(calls))
-        self.assertTrue(text.strip().endswith("G0-RESULT item=G0-3 run=r2 valid=7 garbage=3 probe=0"))
+        self.assertIn("G0-RESULT item=G0-3 run=r2 valid=7 garbage=3 probe=0 garbage_sha=", text.strip().splitlines()[-1])
 
     def test_all_accepted(self):
         text, _ = run_command(["encrypted"] + BASE + ["--run", "r3"], [200] * 12)
-        self.assertTrue(text.strip().endswith("G0-RESULT item=G0-3 run=r3 valid=8 garbage=3 probe=1"))
+        self.assertIn("G0-RESULT item=G0-3 run=r3 valid=8 garbage=3 probe=1 garbage_sha=", text.strip().splitlines()[-1])
 
     def test_garbage_is_really_undecryptable_and_the_probe_is_oversize(self):
         _, calls = run_command(["encrypted"] + BASE, [200] * 12)
@@ -213,12 +228,128 @@ class TimingTest(unittest.TestCase):
             return 200, ""
 
         with mock.patch.object(sender, "http", fake_http), redirect_stdout(out), \
+                mock.patch.object(sender, "fetch_date", fake_fetch_date_factory(2500)), \
                 mock.patch.object(sender.time, "sleep", sleeps.append):
             sender.main(["timing"] + BASE + ["--run", "r4", "--count", "3", "--interval", "7", "--start-delay", "5"])
-        self.assertEqual([5, 7, 7], sleeps)
+        waits = [x for x in sleeps if x >= 1]
+        self.assertEqual([5, 7, 7], waits)
         self.assertEqual(3, len(calls))
         self.assertEqual("high", calls[0]["Priority"])
-        self.assertTrue(out.getvalue().strip().endswith("G0-RESULT item=G0-1 run=r4 sent=3 accepted=3"))
+        last = out.getvalue().strip().splitlines()[-1]
+        fields = dict(part.split("=") for part in last.split()[1:])
+        self.assertEqual("G0-1", fields["item"])
+        self.assertEqual("r4", fields["run"])
+        self.assertEqual("3", fields["sent"])
+        self.assertEqual("3", fields["accepted"])
+        self.assertLessEqual(int(fields["first"]), int(fields["last"]))
+        # the device is 2.5 s ahead of the server, measured at the tick: within the 100 ms spacing
+        self.assertLess(abs(int(fields["clock_start"]) - 2500), 150)
+        self.assertLess(abs(int(fields["clock_end"]) - 2500), 150)
+
+    def test_without_a_measurable_clock_the_line_has_no_clock_fields(self):
+        out = io.StringIO()
+        with mock.patch.object(sender, "http", lambda *a, **k: (200, "")), redirect_stdout(out), \
+                mock.patch.object(sender, "fetch_date", lambda url: None), mock.patch.object(sender.time, "sleep", lambda s: None):
+            sender.main(["timing"] + BASE + ["--run", "r5", "--count", "1", "--start-delay", "0"])
+        last = out.getvalue().strip().splitlines()[-1]
+        self.assertNotIn("clock_start", last)
+        self.assertIn("sent=1 accepted=1", last)
+
+
+class ClockTest(unittest.TestCase):
+
+    def test_estimate_pins_the_offset_at_the_tick(self):
+        samples = []
+        fetch = fake_fetch_date_factory(-4200)
+        for _ in range(20):
+            samples.append(fetch("x"))
+            est = sender.estimate_offset(samples)
+            if est:
+                break
+        self.assertIsNotNone(est)
+        self.assertLess(abs(est[0] + 4200), 150)
+
+    def test_no_tick_is_unknown(self):
+        self.assertIsNone(sender.estimate_offset([(0, 10, 1000), (100, 110, 1000)]))
+        self.assertIsNone(sender.estimate_offset([(0, 10, 1000), (100, 110, 5000)]))
+        self.assertIsNone(sender.estimate_offset([(0, 10, 1000), (1990, 2000, 2000)]))
+
+    def test_measure_clock_gives_up_when_the_server_does_not_answer(self):
+        sub = sender.Subscription(SERVER + "/upAbCdEfGh0123", RFC_EXAMPLE_RECEIVER_PUBLIC, RFC_EXAMPLE_AUTH)
+        with mock.patch.object(sender, "fetch_date", lambda url: None):
+            self.assertIsNone(sender.measure_clock(sub))
+
+
+class ServerGuardTest(unittest.TestCase):
+
+    def test_server_is_required(self):
+        argv = [a for a in BASE]
+        i = argv.index("--server")
+        del argv[i:i + 2]
+        with mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(SystemExit) as ctx:
+            sender.main(["rights"] + argv)
+        self.assertIn("--server", str(ctx.exception))
+
+    def test_server_can_come_from_the_environment(self):
+        argv = [a for a in BASE]
+        i = argv.index("--server")
+        del argv[i:i + 2]
+        with mock.patch.dict("os.environ", {sender.SERVER_ENV: SERVER, sender.TOKEN_ENV: "tk_" + "c" * 29}), \
+                mock.patch.object(sender, "http", lambda *a, **k: (200, "")), \
+                mock.patch.object(sender.time, "sleep", lambda s: None), redirect_stdout(io.StringIO()):
+            self.assertEqual(0, sender.main(["rights"] + argv))
+
+    def test_an_endpoint_on_another_host_is_refused_and_nothing_is_sent(self):
+        sent = []
+        argv = list(BASE)
+        argv[argv.index("--endpoint") + 1] = "https://push.example.org/upAbCdEfGh0123?up=1"
+        with mock.patch.object(sender, "http", lambda *a, **k: sent.append(a) or (200, "")), \
+                mock.patch.dict("os.environ", {sender.TOKEN_ENV: "tk_" + "d" * 29}), self.assertRaises(SystemExit) as ctx:
+            sender.main(["rights"] + argv)
+        self.assertEqual([], sent)
+        self.assertIn("not on the test server", str(ctx.exception))
+
+    def test_a_different_port_or_scheme_is_refused(self):
+        for endpoint in ("http://192.0.2.10:8081/up1", "https://192.0.2.10:8080/up1", "http://192.0.2.11:8080/up1",
+                         "http://192.0.2.10/up1"):
+            sub = sender.Subscription(endpoint, RFC_EXAMPLE_RECEIVER_PUBLIC, RFC_EXAMPLE_AUTH)
+            with self.assertRaises(ValueError, msg=endpoint):
+                sub.require_server(SERVER)
+
+    def test_same_origin_is_accepted_with_default_ports_and_case(self):
+        sub = sender.Subscription("http://Test.Example.org/up1", RFC_EXAMPLE_RECEIVER_PUBLIC, RFC_EXAMPLE_AUTH)
+        sub.require_server("http://test.example.org:80")
+        sub = sender.Subscription("https://test.example.org:443/up1", RFC_EXAMPLE_RECEIVER_PUBLIC, RFC_EXAMPLE_AUTH)
+        sub.require_server("https://TEST.example.org")
+
+    def test_a_server_that_is_not_a_url_is_refused(self):
+        sub = sender.Subscription(SERVER + "/up1", RFC_EXAMPLE_RECEIVER_PUBLIC, RFC_EXAMPLE_AUTH)
+        with self.assertRaises(ValueError):
+            sub.require_server("192.0.2.10")
+
+
+class HashAndVariantTest(unittest.TestCase):
+
+    def test_encrypted_line_lists_the_hashes_of_garbage_and_probe_bodies(self):
+        text, calls = run_command(["encrypted"] + BASE + ["--run", "r6"], [200] * 12)
+        last = text.strip().splitlines()[-1]
+        fields = dict(part.split("=") for part in last.split()[1:])
+        garbage = fields["garbage_sha"].split(",")
+        self.assertEqual([sender.body_hash(c[3]) for c in calls[8:11]], garbage)
+        self.assertEqual([sender.body_hash(calls[11][3])], fields["probe_sha"].split(","))
+        self.assertTrue(all(len(h) == 16 for h in garbage))
+
+    def test_refused_garbage_is_not_listed(self):
+        statuses = [200] * 8 + [413, 200, 200, 200]
+        text, calls = run_command(["encrypted"] + BASE, statuses)
+        last = text.strip().splitlines()[-1]
+        fields = dict(part.split("=") for part in last.split()[1:])
+        self.assertEqual("2", fields["garbage"])
+        self.assertEqual(2, len(fields["garbage_sha"].split(",")))
+
+    def test_the_rights_variant_is_part_of_the_line(self):
+        text, _ = run_command(["rights"] + BASE + ["--variant", "anon_open"], [200, 200, 403, 403], token="tk_" + "e" * 29)
+        self.assertTrue(text.strip().endswith("variant=anon_open"))
 
 
 if __name__ == "__main__":

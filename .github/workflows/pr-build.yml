@@ -46,6 +46,12 @@ jobs:
         with:
           packages: 'platform-tools'
 
+      # The push test sender (docs/g0/push-test) has its own unit tests; they need the cryptography package.
+      - name: Sender unit tests
+        run: |
+          python3 -m pip install --user cryptography
+          cd docs/g0/push-test && python3 -m unittest -v 2>&1 | tail -n 8
+
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}

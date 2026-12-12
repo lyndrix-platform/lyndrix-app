@@ -14,21 +14,33 @@ and dev builds are untouched. Results still stay on the phone until you export t
 only the server address you register through the distributor (the HTTPS/HTTP "fetch" of G0-1 and G0-3 goes to
 that same server).
 
+**Cleartext scope (known limit):** Android's network security config can allow plain HTTP per domain name but
+not per address range, and the test server is addressed by IP at a time the repository cannot know. The g0
+build therefore allows cleartext to any host; it exists only as a test build, signed with a public test key,
+installed on the test phone and removed afterwards. The app itself only contacts the address you register
+through the distributor.
+
 > **Before you start**
 > - Install **only the APK the supervisor hands over** (or the artifact of the run you were told to use).
 > - **Export the report before every update** of the app.
-> - **A PASS never needs a change to a phone setting.** The standard run changes none; the optional
->   security steps at the end of G0-13 are not needed and are best skipped.
+> - **G0-7, G0-12, G0-13 and the standard run of G0-8 need no phone setting change.** G0-1 does: it needs
+>   the battery optimisation of this app **and of the distributor (ntfy)** switched on or off per night (the
+>   plan is in G0-1), and the ntfy settings below. The optional security steps at the end of G0-13 are not
+>   needed and are best skipped.
 > - G0-13 step 5 must be done with the phone **locked when the notification is posted**, and you must tap
 >   the action without unlocking first.
 > - G0-12: **stay in flight mode until the fifth offline recognition run has finished.**
-> - Push items (G0-1, G0-3, G0-9): **install the distributor app (ntfy) first** and add the test server's
->   read-only login in it; the supervisor gives you the address and the password. Never use your own ntfy
->   account or topic.
+> - Push items (G0-1, G0-3, G0-9): **install the distributor app (ntfy) first.** In ntfy, **before** you
+>   register in the G0 app: Settings, General, Default server = the test server's address; Settings, General,
+>   Manage users: the read-only login the supervisor gives you. Never use your own ntfy account or topic.
+>   The G0 app registers with whatever the default server is at that moment.
 > - The subscription file (`g0-subscription.json`) holds a secret (the auth secret and the address of a
 >   throwaway subscription). Send it only to whoever runs the sender, and delete it afterwards.
-> - G0-1 needs **two nights** per condition: start the idle phase in the evening, do not touch the phone.
-> - G0-8: the optional restore run needs a second phone or an uninstall and restore; the standard run does not.
+> - G0-1 takes **four nights** in all (two with, two without the battery exemption). Each evening ends with
+>   "Start a night" as the last step; each morning starts with "Close the night" and the sender's line. A
+>   night without the sender's line, or whose clocks could not be measured, does not count.
+> - G0-8: the restore run needs a second phone or an uninstall and restore; the standard run alone can only
+>   reach "changed".
 
 ## Install and update
 
@@ -51,10 +63,10 @@ and install again (this deletes the stored results).
   enrolled. G0-13 cannot run without it.
 - Charge above 50 percent, Wi-Fi on, notifications allowed for the app.
 - For the push items: the phone and the test server are on the same network (Wi-Fi or VPN), the ntfy app is
-  installed and logged in to the test server (see G0-1, setup), and the sender's computer has the
+  installed, its default server set and logged in to the test server (see G0-1, setup), and the sender's computer has the
   subscription file.
 - Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-8, G0-3, G0-9, G0-1 (G0-1 takes two nights, so
-  start its idle phase last and let it run while you do nothing else).
+  start it last; the nights are the only thing running).
 - The optional security steps at the end of G0-13 change phone settings. Only the owner of the phone decides
   about them. You can skip them: leave them as "not run".
 
@@ -212,23 +224,36 @@ and `sign.signed_layout` describe the exact bytes that were signed, so the serve
 The push items G0-1, G0-3 and G0-9 need a throwaway test server and a sender, both in `docs/g0/push-test/`
 (`README.md` there has every command). Summary of what the supervisor does:
 
-1. On a development host reachable by the phone: copy `.env.example` to `.env`, set the bind address and
-   the base URL (`CHANGE_ME` is refused), `docker compose up -d`. One port, one address, plain HTTP,
-   default access deny-all.
+1. On a development host reachable by the phone: copy `.env.example` to `.env`, set the bind address (one
+   address of the host; `CHANGE_ME` and `0.0.0.0` are refused at start) and the base URL, `docker compose
+   up -d`. One port, one address, plain HTTP, default access deny-all. The image is pinned by tag and digest.
 2. Read the generated credentials once: `docker compose exec ntfy cat /var/lib/ntfy/g0-credentials.txt`.
    The `phone_password` goes to the tester (login of the distributor); the `core_token` stays with the
    sender (`G0_PUSH_TOKEN`).
 3. Give the tester the **server address** (`G0_BASE_URL`). The address is typed on the phone; it is not in
    this repository or in the app.
 4. On the sender's machine: `pip install cryptography`, receive `g0-subscription.json` from the tester, run
-   the commands named in each item.
-5. For G0-9 the optional variants (anonymous write access, anonymous read access) are switched with `ntfy
-   access` on the server; the README lists the commands and how to reset them.
-6. After the tests: `docker compose down -v`, delete the subscription file and `.env`.
+   the commands named in each item. **Every command needs `--server <the test server's address>`**; a
+   subscription on any other server is refused and nothing is sent. The sender host must stay up and awake
+   for the whole night (about 10 hours) with `G0_PUSH_TOKEN` set, and its clock should be synchronised (the
+   sender measures its own offset against the server before and after the run, so a wrong clock is corrected
+   if it is stable; a drifting clock invalidates the night).
+5. **Before G0-9** make sure the server really denies anonymous publishing (`ntfy access` lists it). If it
+   does not, G0-9 fails with "the test server's access control is not effective"; fix the server and repeat.
+6. For G0-9 the optional variants (anonymous write access, anonymous read access) are switched with `ntfy
+   access` on the server; the README lists the commands and how to reset them. For anonymous write run the
+   sender with `--variant anon_open`.
+7. After the tests: `docker compose down -v`, delete the subscription file and `.env`.
 
 The sender prints the server's answer for every case and a last line `G0-RESULT ...`. **The tester pastes
-that line into the item** (button "Record the sender's result line"); without it the phone cannot know
-what was sent, and the item stays "not run" or "changed".
+that line into the item** (button "Record the sender's result line"; it also accepts the run id and the count
+typed in); without it the phone cannot know what was sent, and the item cannot pass.
+
+**Unverified: the supervisor checks this on a real phone** (the README of the push kit lists what was checked
+against public sources): the exact wording and position of the ntfy settings named above in the installed
+release; that the Play build offers "Enable UnifiedPush" (Settings, Advanced) like the F-Droid build; whether
+ntfy shows a persistent notification for instant delivery on the reference phone; that ntfy's own battery
+optimisation entry can be found under the app's system battery settings on the reference phone.
 
 ## G0-1 Push wake under Doze
 
@@ -237,42 +262,62 @@ exemption, at least 30 wakes over two nights per condition. Pass: p95 wake-to-fe
 exemption. If it fails, the design revisits FCM.
 
 **Setup, once** (supervisor and tester)
-1. Install the **ntfy** app from F-Droid or Google Play as the distributor. In ntfy: Settings, set the
-   default server to the test server's address, and add the user `phone` with its password (Manage users).
-   Allow notifications for ntfy. Turn UnifiedPush on in ntfy if it asks.
+1. Install the **ntfy** app from F-Droid or Google Play as the distributor. In ntfy: Settings, General,
+   Default server = the test server's address; Settings, General, Manage users: add the user `phone` with
+   its password. Settings, Advanced, "Enable UnifiedPush" must be on (default). Allow notifications for ntfy.
 2. In the G0 app open G0-1: "A. Register with the UnifiedPush distributor", then "D. Check registration ..."
-   (it must say registered), "E. Allow notifications" if Android asks. "C. Share the subscription as a file"
-   and send the file to the sender's computer.
-3. Compare clocks: "4. Show this phone's clock" and the sender's computer must agree within about a second.
+   (it must say registered, and the server shown must be the test server), "E. Allow notifications" if
+   Android asks. "C. Share the subscription as a file" and send it to the sender's computer.
+3. Compare clocks roughly: "6. Show this phone's clock" against the sender's computer. The exact offset is
+   measured by the app and by the sender; a few seconds of difference are fine.
 
-**One run (one night), per condition**
-1. Condition **with exemption**: "3. Open the system's battery optimisation list" and set this app (and ntfy)
-   to "Unrestricted" / "Not optimised". Condition **without**: leave both at the default, or set them back.
-   Note which condition in the notes. "D. Check ..." records the state for the report.
-2. In the evening: tap "1. Start the idle phase", tap "2. Declare the state you left the app in" and choose
-   what you did (foreground, left with Home, swiped away from recents, after a reboot), lock the phone,
-   unplug it, put it down. **Do not open the G0 app again** until the morning: opening it ends the idle phase
-   and later wakes are not counted as idle.
-3. The sender runs `timing` (for example `--count 15 --interval 2400 --start-delay 1800`: 15 wakes, the
-   first after 30 minutes, one every 40 minutes, so about 10 hours). Run the same the next night.
-4. In the morning open G0-1 and read the measurements: `summary.idle_30_min_with_exemption.*` and
-   `.without_exemption.*` give number of wakes, nights, median, p95, worst and how many never arrived or
-   whose fetch failed. Every message is one `msg.NNNN` line with the phone's state at receipt.
-5. Record the sender's last line (`G0-RESULT item=G0-1 ...`) if you want the app to count lost messages
-   (without it, messages that never arrived are not known).
-6. Write in the notes: which nights, which condition, which phone settings, what you did with the phone.
+**Plan: four nights, in this order** (two with the exemption, two without; the order does not matter, the
+conditions must not be mixed within a night)
+
+| Night | Battery optimisation, G0 app **and** ntfy |
+|---|---|
+| 1, 2 | both "Unrestricted" / not optimised |
+| 3, 4 | both left at the default (optimised) |
+
+**Each evening**
+1. Set the condition of the night with "3. Open the system's battery optimisation list" (both apps). Check
+   it: the start of the night records both settings.
+2. Make sure the sender host is up and the token is set. Start the sender: `timing --server <address>
+   --subscription g0-subscription.json --count 15 --interval 2400 --start-delay 1800` (15 wakes, the first
+   after 30 minutes, one every 40 minutes, about 10 hours). Give it a `--run` id or note the one it prints.
+3. Tap "2. Plan the app state you leave it in" and choose (a plan, not an observation).
+4. **Last step:** tap "1. Start a night". Wait for "clock measured" (a few seconds, the server must be
+   reachable). Lock the phone, unplug it, put it down. Do not touch it, do not open the G0 app. If the clock
+   cannot be measured the app says so: try again.
+
+**Each morning**
+1. Open G0-1, tap "4. Close the night" and wait for "clock measured".
+2. Tap "5. Record the sender's result line" and paste the sender's last line (or type `G0-RESULT item=G0-1
+   run=<id> sent=<count>`).
+3. Read `night.N.*`: it says arrived, lost, whether the night counts, and the wake delays. Do this before
+   the next evening.
+
+**A good night:** `night.N.valid` true, the number arrived close to the number sent, both clock offsets
+measured, drift under 1 s, some wakes marked Doze. **A bad night:** the sender line missing (cannot pass),
+a clock unknown or drifting (night invalid, repeat it), nothing arrived although the sender sent (a
+failure of that condition, not "not run": the report says it), or sent more than the server accepted
+(infrastructure problem: repeat).
 
 **Pass rule, as implemented.** From the design: p95 wake-to-fetch **15 s or less** with the exemption, **at
-least 30 wakes over at least two nights**, screen off for **30 minutes or more**. The app adds nothing else
-that affects the number, with these precise readings of the design: wake-to-fetch is the time from the
-sender's clock stamp to the end of the phone's HTTPS request to the test server's health address; a wake that
-never arrived or whose request failed counts as "never" (worst possible); the judged condition is screen off,
-not charging, at least 30 minutes after "Start the idle phase", battery optimisation off for this app. A
-pass also needs at least one wake received while the phone reported Doze (`idle` true), **a rule of the
-harness, the design gives no number**; and it needs the without-exemption trials (30 wakes over two nights)
-to exist, with no threshold: the design names none, only its numbers are reported. Fewer wakes or nights:
-"changed (partial)" with what is missing. A p95 above 15 s: "fail" (revisit FCM). Screen-on and short
-screen-off wakes are listed as a baseline and judged by nothing ("no threshold in the design").
+least 30 wakes over at least two nights**, screen off **30 minutes or more**. With these precise readings:
+wake-to-fetch is the time from the sender's stamp to the end of the phone's HTTPS request to the test
+server's health address, **corrected by the measured clock offset between phone and sender**; a wake that
+never arrived (sent by the sender, accepted by the server, not received) or whose request failed counts as
+"never"; the judged condition is screen off for 30 minutes **counted from the last screen-off event the app
+saw**, not charging, battery optimisation off for **both** this app and the distributor (grouped by both; a
+night with one exempt and the other not is its own group and judges nothing). A night counts only if it has
+the sender's line, a measured phone clock at start and end, a measured sender clock at start and end, a
+drift under 1 s, and no arrival before it was sent. A night in the exempt condition where nothing arrived is
+a **fail**. **Harness rule, not in the design:** at least one wake was received while the phone reported Doze
+(`isDeviceIdleMode`); the report gives "N of M received in Doze" and the Doze-only p95. The without-exemption
+nights must exist (30 wakes over two nights) and are only reported, no threshold in the design. Fewer wakes
+or nights, or a night that is invalid: "changed (partial)" with what is missing. p95 above 15 s: "fail"
+(revisit FCM). Screen-on and short screen-off wakes are a baseline ("no threshold in the design").
 
 **What this does not prove:** the delay to the Lyndrix backend (the request goes to the push server); that the
 ntfy app or the OEM will behave the same after an update or on another phone; that Doze was the cause of any
@@ -281,7 +326,7 @@ if wakes never arrive, check it and say so in the notes.
 
 **Developer variant (not for the tester):** with a cable, `adb shell dumpsys deviceidle force-idle` and a short
 sender run gives numbers in minutes; the README of the push kit has the commands. It does not produce a
-verdict, because the idle phase is shorter than 30 minutes.
+verdict, because the screen-off time is shorter than 30 minutes.
 
 ## G0-3 Encrypted push end to end
 
@@ -308,10 +353,13 @@ and exists to check the tool chain (button G switches it; unregister first).
 
 **Pass rule, as implemented** (key source `connector`, one run, with the sender line): a notification was
 shown **and** the system lists it with the decrypted text; the wake message started an HTTPS request to the
-test server; every garbage message produced no notification and no request (it arrived undecryptable, or not
-at all, and nothing was done); all valid messages arrived. **Fail:** garbage was acted on, or valid messages
-arrived undecryptable. **Changed (partial):** only the `harness` key source, or no sender line recorded, or
-garbage never reached the app (so "dropped" is not measured). **Not run:** something of the run is missing.
+test server; every garbage message and the probe arrived (matched by the hash the sender prints), was flagged
+undecryptable by the connector and was **measured** to have caused no notification and no request while it was
+handled ("dropped" means that: the connector's decision plus nothing shown or fetched by the harness; the
+product's own service code is not run); all valid messages arrived. **Fail:** garbage was acted on, valid messages
+arrived undecryptable, or a valid message is missing and an unexplained undecryptable arrival shows it was
+changed on its way (relay or distributor). **Changed (partial):** only the `harness` key source, or no sender line recorded, or
+garbage never reached the app (so "dropped" is not measured), or an arrival has no measured reaction. **Not run:** something of the run is missing.
 The size ladder (100 to 3993 bytes of plaintext, the RFC limit with a 4096-byte body) is **reported**:
 `summary.*.max_plaintext_decrypted` is the largest message that survived the relay, and the raw length and
 hash prefix of every message as the distributor delivered it are in the `msg` lines; the design names the
@@ -364,12 +412,14 @@ credential.
 4. "4. Show the system backup agent's log" to see what the system restored.
 5. Set the result.
 
-**Pass rule, as implemented.** **Pass** only with an observed restore: the canary comes from another install
+**Pass rule, as implemented.** **Pass** comes from the restore evidence alone (a restored install does not need the standard run, which
+belongs to the old phone's report; the note says so): the canary comes from another install
 (the restore really happened); the credential file is absent (excluded); the keystore key `g0_credential_key`
 is absent; the presence key `g0_presence_key` is absent; the control file (encrypted with the old key) is
 present and **does not decrypt**; and a new enrollment (new key, new credential) works. **Fail:** the credential
 file or a key came back, the control file decrypts, or re-enrollment fails (design: adjust the backup rules).
-**Changed (partial):** the standard run only. The standard run checks: backup flag on, credential excluded
+**Changed (partial):** the standard run only. The standard run checks: backup flag on, the push item's own
+preferences (`g0_push`, with the subscription keys) not in any backup section, credential excluded
 in all three rule sections while the canary is kept (so the rules are not "exclude everything"), key not
 exportable, a lost key breaks decryption, re-enroll works, presence key is a keystore entry. The design gives
 no further threshold.
@@ -401,8 +451,12 @@ default is deny-all with the `core` token write-only on `up*`, as in the push ki
 **Pass rule, as implemented.** **Pass:** the token publish was accepted (2xx) and arrived on the phone; the
 anonymous and the wrong-token publish were answered 401 or 403 and did not arrive; the anonymous subscribe
 was answered 401 or 403. **Fail:** the token publish was accepted but did not arrive (delivery does not
-work: check the distributor's login first); anonymous or wrong-token publishing was accepted or arrived
-(fallback per ADR-0003: accept anonymous publishing and state it). **Changed:** everything as above but the
+work: check the distributor's login first; if only the anonymous publish arrived, delivery *needs* anonymous
+publishing and the report names the ADR-0003 fallback as a separate finding); anonymous or wrong-token
+publishing was accepted or arrived although the server was set to deny it: "the test server's access control
+is not effective: fix the server and repeat". That is a setup failure and never an ADR fallback. **Changed:**
+the sender ran with `--variant anon_open` (server opened on purpose): the open state is reported, the
+fallback is a decision for later. **Changed:** everything as above but the
 topic can be subscribed to anonymously (the design's pass text does not mention it; measured because an
 anonymous reader would see when messages arrive). **Not run:** the token publish was refused or the server
 was unreachable, a denial case has an undecided status (for example 429 or no connection), or no sender line.

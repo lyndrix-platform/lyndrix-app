@@ -9,6 +9,7 @@ case "${NTFY_BASE_URL:-}" in
 esac
 case "${G0_BIND_ADDRESS:-}" in
   ""|*CHANGE_ME*) echo "g0-init: G0_BIND_ADDRESS is not set (still CHANGE_ME)" >&2; exit 1 ;;
+  0.0.0.0|::|"[::]") echo "g0-init: G0_BIND_ADDRESS must be one address of this host, not every address" >&2; exit 1 ;;
 esac
 
 DATA=/var/lib/ntfy
@@ -21,6 +22,10 @@ random() {
 if [ ! -f "$CRED" ]; then
   PHONE_PASSWORD="$(random 24)"
   CORE_PASSWORD="$(random 24)"
+  # A start that died half way (users created, file not written) must not block the next start: the users are
+  # removed first, and the credential file is written only when everything worked.
+  ntfy user del phone >/dev/null 2>&1 || true
+  ntfy user del core >/dev/null 2>&1 || true
   NTFY_PASSWORD="$PHONE_PASSWORD" ntfy user add phone
   NTFY_PASSWORD="$CORE_PASSWORD" ntfy user add core
   # The phone's distributor may only read push topics; the core may only write them.
@@ -36,7 +41,8 @@ if [ ! -f "$CRED" ]; then
     echo "phone_user=phone"
     echo "phone_password=$PHONE_PASSWORD"
     echo "core_token=$TOKEN"
-  } > "$CRED"
+  } > "$CRED.tmp"
+  mv "$CRED.tmp" "$CRED"
 fi
 
 exec ntfy serve

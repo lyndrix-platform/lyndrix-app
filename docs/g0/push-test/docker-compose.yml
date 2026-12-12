@@ -1,6 +1,7 @@
 # Throwaway ntfy server for the G0 push tests (G0-1, G0-3, G0-9). Development hosts only, never production.
 #
 #   cp .env.example .env      # set G0_BIND_ADDRESS (an address of this host the phone can reach) and G0_BASE_URL
+#                             # (empty values are refused here, CHANGE_ME and 0.0.0.0 by g0-init.sh at start)
 #   docker compose up -d
 #
 # Access control makes G0-9 meaningful: default access is "deny-all"; the user "phone" may only read the
@@ -10,7 +11,9 @@
 # One port is published, on one address. Tear down with:  docker compose down -v
 services:
   ntfy:
-    image: binwiederhier/ntfy:v2.38.4
+    # Pinned by tag and by digest (the digest of the multi-architecture index of v2.38.4, read from the public
+    # registry on 2026-12-12); a moved tag cannot change what runs.
+    image: binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
     entrypoint: ["/bin/sh", "/g0/g0-init.sh"]
     environment:
       NTFY_BASE_URL: "${G0_BASE_URL:?set G0_BASE_URL in .env}"

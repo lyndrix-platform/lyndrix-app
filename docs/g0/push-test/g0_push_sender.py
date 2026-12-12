@@ -6,15 +6,21 @@ Standard library plus the ``cryptography`` package only. It encrypts messages th
 ntfy server, and prints what it did. The phone's harness records what arrives; the last line printed
 (``G0-RESULT ...``) is typed or pasted into the matching item so the phone knows what was sent.
 
-    g0_push_sender.py timing    --subscription g0-subscription.json --count 15 --interval 2400 --start-delay 1800
-    g0_push_sender.py encrypted --subscription g0-subscription.json
-    g0_push_sender.py rights    --subscription g0-subscription.json
+    g0_push_sender.py timing    --server http://192.0.2.10:8080 --subscription g0-subscription.json --count 15
+    g0_push_sender.py encrypted --server http://192.0.2.10:8080 --subscription g0-subscription.json
+    g0_push_sender.py rights    --server http://192.0.2.10:8080 --subscription g0-subscription.json
+
+--server (or the environment variable G0_BASE_URL) is required and names the test server. The endpoint of the
+subscription must have exactly that scheme, host and port, otherwise nothing is sent: the subscription file comes
+from the phone, and a phone still pointing at a public push service must never receive the test token.
 
 The server token is read from the environment variable G0_PUSH_TOKEN or from a file (--token-file), never from
 the command line. The endpoint comes from the subscription file or from --endpoint.
 """
 import argparse
 import base64
+import hashlib
+import email.utils
 import json
 import os
 import secrets
@@ -34,6 +40,9 @@ RECORD_SIZE = 4096
 MAX_PLAINTEXT = RECORD_SIZE - HEADER_LENGTH - 1 - 16  # 3993, RFC 8291 section 4 (one record)
 SIZE_LADDER = (100, 500, 1000, 2000, 3000, MAX_PLAINTEXT)
 TOKEN_ENV = "G0_PUSH_TOKEN"
+SERVER_ENV = "G0_BASE_URL"
+DEFAULT_PORTS = {"http": 80, "https": 443}
+MAX_CLOCK_UNCERTAINTY_MS = 500
 
 
 # --- RFC 8291 ---------------------------------------------------------------------------------------------
@@ -119,6 +128,18 @@ def sized_payload(run, seq, total, priority, plain_length):
 
 # --- subscription and publishing ----------------------------------------------------------------------------
 
+def origin_of(url):
+    """(scheme, host, port) of a URL, with the default port filled in and the host in lower case."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("%r is not an http or https URL" % (url,))
+    try:
+        port = parsed.port or DEFAULT_PORTS[parsed.scheme]
+    except ValueError:
+        raise ValueError("the URL has an invalid port")
+    return parsed.scheme, parsed.hostname.lower(), port
+
+
 class Subscription:
     def __init__(self, endpoint, p256dh, auth):
         parsed = urllib.parse.urlsplit(endpoint)
@@ -134,6 +155,15 @@ class Subscription:
         self.origin = "%s://%s" % (parsed.scheme, parsed.netloc)
         self.topic = parsed.path.strip("/").split("/")[-1]
 
+    def require_server(self, server):
+        """Refuses an endpoint that is not on the named test server (so the token never goes elsewhere)."""
+        want = origin_of(server)
+        have = origin_of(self.endpoint)
+        if want != have:
+            raise ValueError("the subscription's endpoint is on %s://%s:%d, not on the test server %s://%s:%d; "
+                             "nothing was sent (check the default server of the distributor app on the phone)"
+                             % (have + want))
+
     def describe(self):
         return "%s topic %s... (%d characters)" % (self.origin, self.topic[:3], len(self.topic))
 
@@ -148,7 +178,15 @@ def load_subscription(args):
     auth = args.auth or data.get("auth")
     if not (endpoint and p256dh and auth):
         raise SystemExit("need --subscription FILE (from the harness) or --endpoint, --p256dh and --auth")
-    return Subscription(endpoint, p256dh, auth)
+    server = args.server or os.environ.get(SERVER_ENV, "").strip()
+    if not server:
+        raise SystemExit("--server (or %s) is required: the address of the throwaway test server" % SERVER_ENV)
+    try:
+        sub = Subscription(endpoint, p256dh, auth)
+        sub.require_server(server)
+    except ValueError as err:
+        raise SystemExit(str(err))
+    return sub
 
 
 def load_token(args):
@@ -181,6 +219,57 @@ def http(method, url, body=None, headers=None, timeout=20):
         return 0, type(err).__name__
 
 
+def fetch_date(url):
+    """One GET; returns (device clock before, device clock after, server time from the Date header in ms)."""
+    request = urllib.request.Request(url, method="GET")
+    before = now_ms()
+    try:
+        with _OPENER.open(request, timeout=10) as response:
+            response.read(512)
+            header = response.headers.get("Date")
+    except urllib.error.HTTPError as err:
+        header = err.headers.get("Date")
+    except (urllib.error.URLError, OSError):
+        return None
+    after = now_ms()
+    if not header:
+        return None
+    parsed = email.utils.parsedate_to_datetime(header)
+    return before, after, int(parsed.timestamp()) * 1000
+
+
+def estimate_offset(samples):
+    """Device clock minus server clock from Date headers (whole seconds), pinned to the moment the server's second
+    changes. Same arithmetic as ClockOffset.java on the phone. Returns (offset_ms, uncertainty_ms) or None."""
+    for i in range(1, len(samples)):
+        a, b = samples[i - 1], samples[i]
+        if b[2] > a[2]:
+            if b[2] - a[2] != 1000:
+                return None
+            mid_a, mid_b = (a[0] + a[1]) // 2, (b[0] + b[1]) // 2
+            uncertainty = (mid_b - mid_a) // 2 + max(a[1] - a[0], b[1] - b[0]) // 2
+            if uncertainty > MAX_CLOCK_UNCERTAINTY_MS:
+                return None
+            return (mid_a + mid_b) // 2 - b[2], uncertainty
+    return None
+
+
+def measure_clock(sub, max_requests=40, spacing=0.08):
+    """Sender clock minus test-server clock in ms, or None when it cannot be measured."""
+    url = sub.origin + "/v1/health"
+    samples = []
+    for _ in range(max_requests):
+        sample = fetch_date(url)
+        if sample is None:
+            return None
+        samples.append(sample)
+        estimate = estimate_offset(samples)
+        if estimate is not None:
+            return estimate[0]
+        time.sleep(spacing)
+    return None
+
+
 def publish(sub, body, token="", priority="normal"):
     headers = {
         "Content-Encoding": "aes128gcm",
@@ -193,6 +282,11 @@ def publish(sub, body, token="", priority="normal"):
     if token:
         headers["Authorization"] = "Bearer " + token
     return http("POST", sub.endpoint, body, headers)
+
+
+def body_hash(body):
+    """First 16 hex digits of the SHA-256 of the delivered bytes: the phone records the same prefix."""
+    return hashlib.sha256(body).hexdigest()[:16]
 
 
 def say(text):
@@ -211,10 +305,12 @@ def command_timing(args):
     say("G0-1 timing run %s to %s; %d messages, one every %d s, first after %d s, priority %s, %s"
         % (run, sub.describe(), args.count, args.interval, args.start_delay, args.priority,
            "with token" if token else "without token (anonymous)"))
-    say("The phone should be locked, unplugged and left alone since you started the idle phase. "
-        "The sender's clock must be right (check with the harness's clock button).")
+    say("Start the night on the phone first (button 1), then lock it and leave it alone.")
+    clock_start = measure_clock(sub)
+    say("  clock sender minus server at the start: %s" % ("unknown" if clock_start is None else "%d ms" % clock_start))
     time.sleep(args.start_delay)
     accepted = 0
+    first = last = 0
     for seq in range(1, args.count + 1):
         # Stamp right before the request; the message is tiny, so encrypting takes about a millisecond.
         sent = now_ms()
@@ -222,10 +318,21 @@ def command_timing(args):
                        sub.ua_public, sub.auth)
         status, error = publish(sub, body, token, args.priority)
         accepted += 1 if 200 <= status < 300 else 0
+        first = first or sent
+        last = sent
         say("  #%d/%d sent_at_ms=%d http=%d%s" % (seq, args.count, sent, status, " " + error if error else ""))
         if seq < args.count:
             time.sleep(args.interval)
-    say("G0-RESULT item=G0-1 run=%s sent=%d accepted=%d" % (run, args.count, accepted))
+    clock_end = measure_clock(sub)
+    say("  clock sender minus server at the end: %s" % ("unknown" if clock_end is None else "%d ms" % clock_end))
+    say("Close the night on the phone in the morning (button 4), then record this line (button 5):")
+    fields = ["item=G0-1", "run=%s" % run, "sent=%d" % args.count, "accepted=%d" % accepted, "first=%d" % first,
+              "last=%d" % last]
+    if clock_start is not None:
+        fields.append("clock_start=%d" % clock_start)
+    if clock_end is not None:
+        fields.append("clock_end=%d" % clock_end)
+    say("G0-RESULT " + " ".join(fields))
     return 0
 
 
@@ -237,13 +344,17 @@ def command_encrypted(args):
     valid_total = 2 + len(SIZE_LADDER)
     say("G0-3 encrypted run %s to %s, %s" % (run, sub.describe(), "with token" if token else "without token (anonymous)"))
     counts = {"valid": 0, "garbage": 0, "probe": 0}
+    hashes = {"garbage": [], "probe": []}
 
     def send(label, body, kind):
         status, error = publish(sub, body, token)
         ok = 200 <= status < 300
+        digest = body_hash(body)
         if ok:
             counts[kind] += 1
-        say("  %-34s %5d bytes  http=%d%s" % (label, len(body), status, " " + error if error else ""))
+            if kind in hashes:
+                hashes[kind].append(digest)
+        say("  %-34s %5d bytes  sha256 %s  http=%d%s" % (label, len(body), digest, status, " " + error if error else ""))
         time.sleep(args.pause)
 
     seq = 0
@@ -274,7 +385,9 @@ def command_encrypted(args):
     big = payload("notification", run, 92, valid_total, "normal", "OVERSIZE", "x" * (MAX_PLAINTEXT + 200))
     send("probe: 4200 bytes plaintext", encrypt(big, sub.ua_public, sub.auth, record_size=8192), "probe")
 
-    say("G0-RESULT item=G0-3 run=%s valid=%d garbage=%d probe=%d" % (run, counts["valid"], counts["garbage"], counts["probe"]))
+    say("G0-RESULT item=G0-3 run=%s valid=%d garbage=%d probe=%d garbage_sha=%s probe_sha=%s"
+        % (run, counts["valid"], counts["garbage"], counts["probe"], ",".join(hashes["garbage"]) or "-",
+           ",".join(hashes["probe"]) or "-"))
     return 0
 
 
@@ -299,8 +412,9 @@ def command_rights(args):
     status, error = http("GET", "%s/%s/json?poll=1" % (sub.origin, urllib.parse.quote(sub.topic, safe="")))
     results["anon_subscribe"] = status
     say("  anonymous subscribe  http=%d%s" % (status, " " + error if error else ""))
-    say("G0-RESULT item=G0-9 run=%s token=%d anon=%d wrong=%d anon_subscribe=%d"
-        % (run, results["token"], results["anon"], results["wrong"], results["anon_subscribe"]))
+    variant = " variant=%s" % args.variant if args.variant else ""
+    say("G0-RESULT item=G0-9 run=%s token=%d anon=%d wrong=%d anon_subscribe=%d%s"
+        % (run, results["token"], results["anon"], results["wrong"], results["anon_subscribe"], variant))
     return 0
 
 
@@ -311,10 +425,13 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p):
-        p.add_argument("--subscription", help="g0-subscription.json shared from the harness")
+        p.add_argument("--server", help="the throwaway test server, for example http://192.0.2.10:8080 (or set "
+                       + SERVER_ENV + "); the subscription's endpoint must be on it")
+        p.add_argument("--subscription", help="g0-subscription.json shared from the harness (recommended)")
         p.add_argument("--endpoint", help="UnifiedPush endpoint URL (overrides the file)")
         p.add_argument("--p256dh", help="receiver public key, base64url (overrides the file)")
-        p.add_argument("--auth", help="auth secret, base64url (overrides the file)")
+        p.add_argument("--auth", help="auth secret, base64url (overrides the file; it is a secret, so it is better "
+                       "taken from the file than typed into a shell history)")
         p.add_argument("--token-file", help="file holding the server token (default: environment %s)" % TOKEN_ENV)
         p.add_argument("--run", help="run id (default: random)")
 
@@ -334,6 +451,8 @@ def build_parser():
     r = sub.add_parser("rights", help="G0-9: token, anonymous and wrong-token publishing, anonymous subscribe")
     common(r)
     r.add_argument("--pause", type=float, default=1.0, help="seconds between cases")
+    r.add_argument("--variant", choices=("anon_open",), help="say that the supervisor opened the server to anonymous "
+                   "publishing on purpose; the phone then reports that state instead of a broken access control")
     r.set_defaults(func=command_rights)
     return parser
 

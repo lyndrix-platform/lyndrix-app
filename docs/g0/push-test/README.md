@@ -30,7 +30,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-The compose file refuses to start while a value is still `CHANGE_ME`. It publishes **one** port
+Compose refuses empty values; the init script refuses `CHANGE_ME` and `0.0.0.0` and stops. It publishes **one** port
 (`G0_PORT`, default 8080) on **one** address (`G0_BIND_ADDRESS`), plain HTTP. The g0 build of the
 app allows plain HTTP for this purpose only (the checklist says so too).
 
@@ -52,10 +52,11 @@ Keep the token for the sender.
 
 ## 2. Set up the phone (tester)
 
-1. Install the ntfy app. Open it, then Settings: set the **default server** to the `G0_BASE_URL` above and
-   add the user `phone` with its password for that server (Manage users). Without this login the distributor
-   cannot read the push topic and nothing arrives.
-2. In the ntfy app switch on UnifiedPush if it offers a switch (Settings, UnifiedPush) and allow notifications.
+1. Install the ntfy app and open it. **Before registering anything:** Settings, General, **Default server**:
+   enter the `G0_BASE_URL` above. Then Settings, General, **Manage users**: add the user `phone` and its password
+   for that server. The G0 app registers with whatever the default server is at that moment; a registration made
+   earlier points at the public service and has to be undone ("F. Unregister") and redone.
+2. Settings, Advanced, **Enable UnifiedPush** must be on (it is on by default). Allow notifications for ntfy.
 3. Open an item (G0-1, G0-3 or G0-9) in the G0 app, tap "A. Register with the UnifiedPush distributor",
    then "D. Check ..." until it says it is registered. Tap "C. Share the subscription as a file" and send
    `g0-subscription.json` to the sender's machine. It holds the endpoint and the receiver keys of a
@@ -67,19 +68,21 @@ The token goes into an environment variable (or a file), never onto the command 
 
 ```sh
 export G0_PUSH_TOKEN='tk_...'           # from g0-credentials.txt (core_token)
-python3 g0_push_sender.py encrypted --subscription g0-subscription.json
+python3 g0_push_sender.py encrypted --server http://192.0.2.10:8080 --subscription g0-subscription.json
 ```
 
-The endpoint comes from the file; `--endpoint`, `--p256dh` and `--auth` override it (with the values the "B"
-button shows). The last line printed starts with `G0-RESULT`: paste it into the item on the phone (button
+`--server` is required (or the environment variable `G0_BASE_URL`): the sender refuses an endpoint whose scheme,
+host or port differ from it and sends nothing, so a subscription that still points at a public push service never
+receives the test token. The endpoint and keys come from the file; prefer the file. `--endpoint`, `--p256dh` and
+`--auth` exist for the values the "B" button shows, but the auth secret then lands in the shell history. The last line printed starts with `G0-RESULT`: paste it into the item on the phone (button
 "Record the sender's result line"). The phone cannot know what was sent; a message that never arrives
 leaves no trace there.
 
 | Command | Item | What it does |
 |---|---|---|
 | `encrypted` | G0-3 | notification, wake, six sizes up to the RFC limit (3993 bytes of plaintext), three kinds of garbage, one oversize probe |
-| `timing --count 15 --interval 2400 --start-delay 1800` | G0-1 | wake messages stamped with the sender's clock, one every `--interval` seconds after `--start-delay` seconds; `--priority normal|high` |
-| `rights` | G0-9 | publish with the token, anonymously, with a wrong token; then subscribe anonymously; prints every HTTP status |
+| `timing --count 15 --interval 2400 --start-delay 1800` | G0-1 | wake messages numbered 1..N and stamped with the sender's clock, one every `--interval` seconds after `--start-delay` seconds; `--priority normal|high`; measures its own clock against the server's `Date` header before the first and after the last message; the last line carries run id, number sent and accepted, first and last sent-at and both clock offsets |
+| `rights` | G0-9 | publish with the token, anonymously, with a wrong token; then subscribe anonymously; prints every HTTP status; `--variant anon_open` says the server was opened on purpose |
 
 Run `timing` twice (two nights) per condition; the checklist has the plan. Before a run, compare the clocks:
 the harness shows the phone's time (button "Show this phone's clock"); sender and phone should agree within
@@ -91,13 +94,15 @@ Default (access control on) is the setup ADR-0003 wants. ntfy's documentation fo
 anonymous write access on `up*`. To see what that changes, run `rights` once more after:
 
 ```sh
-docker compose exec ntfy ntfy access '*' 'up*' write-only      # anyone may publish
+docker compose exec ntfy ntfy access '*' 'up*' write-only      # anyone may publish; run the sender with --variant anon_open
 docker compose exec ntfy ntfy access --reset '*'               # back to deny-all
 ```
 
-The harness then reports that anonymous publishing is accepted (result "fail", with the design's fallback
-"accept anonymous publishing and state it"). Repeat with `read-only` for `'*'` to see "anonymous subscribe
-allowed" (result "changed").
+With `--variant anon_open` the harness reports the open state as "changed" (the state ADR-0003 accepts as a
+fallback and that has to be stated if chosen). **Without** the variant flag, anonymous publishing that gets
+through is reported as a failure of the test setup ("the test server's access control is not effective"), never as
+the ADR fallback: that fallback applies only when delivery works *only* with anonymous publishing, which the item
+reports separately. Repeat with `read-only` for `'*'` to see "anonymous subscribe allowed" (result "changed").
 
 ### Developer variant for G0-1 (adb)
 
@@ -108,14 +113,14 @@ adb shell dumpsys battery unplug
 adb shell dumpsys deviceidle enable deep
 # lock the screen, then:
 adb shell dumpsys deviceidle force-idle
-python3 g0_push_sender.py timing --subscription g0-subscription.json --count 5 --interval 20 --start-delay 5
+python3 g0_push_sender.py timing --server http://192.0.2.10:8080 --subscription g0-subscription.json --count 5 --interval 20 --start-delay 5
 # afterwards, always:
 adb shell dumpsys deviceidle unforce
 adb shell dumpsys battery reset
 ```
 
-The messages are recorded with the phone's real state (`idle` true), but the harness only judges runs that
-started with "Start the idle phase" at least 30 minutes earlier, so this variant gives numbers, not a verdict.
+The messages are recorded with the phone's real state (`idle` true), but the harness only judges wakes after a
+screen-off of at least 30 minutes, so this variant gives numbers, not a verdict.
 
 ## 4. Tear down
 
@@ -133,3 +138,21 @@ works any more once the volume is gone.
 - `.env` holds no secret (an address and a port) and is not committed; `.env.example` holds `CHANGE_ME`.
 - The sender never prints the token or the auth secret; it prints the server origin and the length of the topic.
 - The sender does not follow redirects (a redirect would carry the token elsewhere).
+
+## What was checked against primary sources (2026-12-12)
+
+Public documentation, public source code and registry pages only. Nothing about this project was sent anywhere.
+
+| Claim | Source | Result |
+|---|---|---|
+| The image tag `binwiederhier/ntfy:v2.38.4` exists | Docker Hub tag API of the image; GitHub release page `v2.38.4` of the project | exists; published 2026-12-08; index digest `sha256:921f9adc...c15559` is pinned in `docker-compose.yml` |
+| Connector 3.3.6 is the latest 3.x and still offers the receiver hook | Maven Central metadata of `org.unifiedpush.android:connector`; the 3.3.6 sources: `MessagingReceiver` (marked deprecated in its KDoc in favour of `PushService`) has `open fun getKeyManager(context)` and abstract `onMessage`, `onNewEndpoint`, `onRegistrationFailed`, `onUnregistered` | yes; 3.3.6 is the newest release listed. The deprecation means the hook may go in a later major version; the CI build compiles against it |
+| The ntfy app has "Default server", "Manage users" (both under Settings, General) and "Enable UnifiedPush" (Settings, Advanced) | the app's public string and preference resources (`strings.xml`, `main_preferences.xml`, main branch) | yes. The labels on a released build may differ slightly |
+| A UnifiedPush registration uses the **default server** at the moment of registering, creates a topic `up` + random id, and hands out `<server>/<topic>?up=1`; it is refused when "Enable UnifiedPush" is off; the switch is on by default | the app's public source of its UnifiedPush broadcast receiver and settings repository (main branch) | yes. This is why the default server has to be set before registering |
+| Play and F-Droid builds differ in Firebase only; the Firebase path is used only for the main public host, never for a self-hosted server, and the F-Droid build always uses instant delivery | ntfy documentation, "From your phone" (instant delivery, Firebase) | yes. For the self-hosted test server both builds behave alike; on the Play build "instant delivery" is a per-subscription option that the UnifiedPush subscriptions always have on (source above) |
+| A user configured for a server is used for that server's subscriptions; a wrong login shows as "Not authorized (401/403)" | ntfy documentation, "From your phone" (custom headers note, troubleshooting list) | yes |
+
+Not verified (no phone available): the exact wording and layout of the settings screens of the installed release,
+whether the app shows the persistent "instant delivery" notification on the reference phone, and that the Play
+build offers the same "Enable UnifiedPush" switch. The checklist marks these "unverified: the supervisor checks
+this on a real phone".
