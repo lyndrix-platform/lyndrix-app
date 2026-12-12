@@ -22,6 +22,20 @@ random() {
 if [ ! -f "$CRED" ]; then
   PHONE_PASSWORD="$(random 24)"
   CORE_PASSWORD="$(random 24)"
+  # The user commands need the auth database, and only a running server creates it. Start the server once for
+  # that (default access is deny-all and no user exists yet, so nobody can use it), then stop it again.
+  if [ ! -f "$NTFY_AUTH_FILE" ]; then
+    ntfy serve >/dev/null 2>&1 &
+    BOOT_PID=$!
+    i=0
+    while [ ! -f "$NTFY_AUTH_FILE" ] && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 1; done
+    kill "$BOOT_PID" 2>/dev/null || true
+    wait "$BOOT_PID" 2>/dev/null || true
+    if [ ! -f "$NTFY_AUTH_FILE" ]; then
+      echo "g0-init: the server did not create its auth database" >&2
+      exit 1
+    fi
+  fi
   # A start that died half way (users created, file not written) must not block the next start: the users are
   # removed first, and the credential file is written only when everything worked.
   ntfy user del phone >/dev/null 2>&1 || true

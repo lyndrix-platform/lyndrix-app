@@ -50,6 +50,17 @@ docker compose exec ntfy cat /var/lib/ntfy/g0-credentials.txt
 Hand the `phone` password to the person holding the phone (not by chat history that outlives the test).
 Keep the token for the sender.
 
+Measured against the pinned server version on a loopback run (not a statement about other versions):
+
+- The **first start takes a few seconds longer**: the user commands need the auth database, which only a running
+  server creates, so the init script starts the server once in the background until the database exists, stops it and
+  then creates the users. Later starts skip this.
+- **A body over 4096 bytes is accepted with HTTP 200 and delivered truncated to 4096 bytes.** The sender's
+  4356-byte oversize probe arrived as 4096 bytes with a different hash and could not be decrypted. The server does
+  not refuse an oversized message, so whoever sends must enforce the limit. The G0 app reports such a probe exactly
+  so ("over-limit probe arrived truncated, accepted not refused"); it is neither a garbage message nor a failure of
+  the encryption.
+
 ## 2. Set up the phone (tester)
 
 1. Install the ntfy app and open it. **Before registering anything:** Settings, General, **Default server**:

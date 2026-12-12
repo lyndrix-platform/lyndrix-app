@@ -383,8 +383,9 @@ def command_encrypted(args):
          encrypt(payload("notification", run, 91, valid_total, "normal", "WRONGKEY", "must not be shown"),
                  _point(other.public_key()), secrets.token_bytes(16)), "garbage")
 
-    # Probe: a record longer than the 4096 bytes of the design. The relay may truncate or refuse it; either
-    # way nothing must be acted on, and not arriving is not an error.
+    # Probe: a record longer than the 4096 bytes of the design. The pinned server accepts it (HTTP 200) and delivers
+    # it cut to 4096 bytes (measured); another relay might refuse it. Either way nothing must be acted on, and not
+    # arriving is not an error.
     big = payload("notification", run, 92, valid_total, "normal", "OVERSIZE", "x" * (MAX_PLAINTEXT + 200))
     send("probe: 4200 bytes plaintext", encrypt(big, sub.ua_public, sub.auth, record_size=8192), "probe")
 
