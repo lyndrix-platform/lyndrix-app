@@ -1,20 +1,41 @@
 package de.famfeser.lyndrix.g0.push;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 import org.unifiedpush.android.connector.data.PushMessage;
 
 /**
- * What the harness does with one message the connector handed over: classify it, record the phone's state,
- * act the way the product would (show a notification, fetch after a wake) and store the event. Runs on the
- * receiver's worker thread; the store is written on the main thread.
+ * What the harness does with one message the connector handed over: classify it, record the phone's state, act the
+ * way the product would (show a notification, fetch after a wake) and build the event. Runs on the receiver's worker
+ * thread; the receiver stores the event on the main thread once the connector has finished (see
+ * {@link G0PushReceiver}), so that what the receiver did with an undecryptable message can be measured around the
+ * whole connector call.
  */
 final class PushIntake {
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** An event waiting to be stored, and the item it belongs to. */
+    static final class Pending {
+        final String item;
+        final PushEvent event;
+
+        Pending(String item, PushEvent event) {
+            this.item = item;
+            this.event = event;
+        }
+
+        boolean undecryptable() {
+            return "undecryptable".equals(event.get("outcome"));
+        }
+    }
+
+    private static final ThreadLocal<Pending> PENDING = new ThreadLocal<>();
 
     private PushIntake() {
+    }
+
+    static Pending takePending() {
+        Pending p = PENDING.get();
+        PENDING.remove();
+        return p;
     }
 
     static void handle(Context c, long receivedAt, PushMessage message, RawCapture.Raw raw) {
@@ -26,20 +47,20 @@ final class PushIntake {
                 .put("raw_sha", raw.sha256Prefix).put("decrypt_ms", raw.decryptMs);
         String item;
         if (!message.getDecrypted()) {
-            // The connector could not open it: it must be dropped, not acted on.
-            ev.put("outcome", "undecryptable").put("acted", false).put("error", raw.error)
-                    .put("plain_len", 0);
-            item = prefs.activeItem();
+            // The connector could not open it. What the receiver then does is measured by the receiver around the
+            // connector call (acted_notification, acted_fetch); nothing is assumed here.
+            ev.put("outcome", "undecryptable").put("error", raw.error).put("plain_len", 0);
+            item = itemForUndecryptable(prefs);
         } else {
             PushPayload p = PushPayload.parse(message.getContent());
             ev.put("plain_len", message.getContent().length);
             if (p == null) {
                 ev.put("outcome", "unparsed");
-                item = prefs.activeItem();
+                item = itemForUndecryptable(prefs);
             } else {
                 ev.put("outcome", "decrypted").put("kind", p.kind).put("run", p.run).put("seq", p.seq)
                         .put("total", p.total).put("sent", p.sentAtMs).put("prio", p.priority).put("label", p.label);
-                item = itemOf(p.kind, prefs);
+                item = itemOf(p.kind);
                 if (PushPayload.KIND_TIMING.equals(p.kind) || PushPayload.KIND_WAKE.equals(p.kind)) {
                     SystemSnapshot.into(app, ev, receivedAt);
                     ev.put("fetch_started", true);
@@ -53,21 +74,29 @@ final class PushIntake {
                 }
             }
         }
-        if ("G0-3".equals(item) || "G0-9".equals(item)) {
+        if (PushLog.G0_1.equals(item) || PushLog.G0_3.equals(item) || PushLog.G0_9.equals(item)) {
             ev.put("session", prefs.session(item));
         }
-        final String target = item;
-        MAIN.post(() -> PushLog.append(app, target, ev));
+        PENDING.set(new Pending(item, ev));
     }
 
-    static String itemOf(String kind, PushPrefs prefs) {
+    static String itemOf(String kind) {
         switch (kind) {
             case PushPayload.KIND_TIMING:
-                return "G0-1";
+                return PushLog.G0_1;
             case PushPayload.KIND_RIGHTS:
-                return "G0-9";
+                return PushLog.G0_9;
             default:
-                return "G0-3";
+                return PushLog.G0_3;
         }
+    }
+
+    /**
+     * Messages that cannot be read belong to the encryption item, except during a timing night, where a broken
+     * message is evidence about that night. They never land in the log of a rights run (the sender of that run sends
+     * no garbage).
+     */
+    static String itemForUndecryptable(PushPrefs prefs) {
+        return PushLog.G0_1.equals(prefs.activeItem()) ? PushLog.G0_1 : PushLog.G0_3;
     }
 }

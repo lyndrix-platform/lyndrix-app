@@ -21,7 +21,7 @@ public class EncryptionAssessmentTest {
 
     private static PushEvent garbage(String source, int session, long rawLen, boolean acted) {
         return new PushEvent().put("key_source", source).put("session", session).put("outcome", "undecryptable")
-                .put("raw_len", rawLen).put("acted", acted);
+                .put("raw_len", rawLen).put("raw_sha", "g" + rawLen).put("acted", acted);
     }
 
     /** One full run: notification shown, wake fetched, 7 sizes, 3 garbage; 9 valid in total. */
@@ -45,7 +45,7 @@ public class EncryptionAssessmentTest {
         return m;
     }
 
-    private static final String LINE = "G0-RESULT item=G0-3 run=r1 valid=9 garbage=3 probe=1";
+    private static final String LINE = "G0-RESULT item=G0-3 run=r1 valid=9 garbage=3 probe=1 garbage_sha=g120,g200,g190 probe_sha=p9";
 
     private static String value(EncryptionAssessment.Result r, String key) {
         for (Measurement m : r.summary) {
@@ -92,7 +92,7 @@ public class EncryptionAssessmentTest {
         }
         EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
         assertEquals(r.reason, Verdict.FAIL, r.verdict);
-        assertTrue(r.reason, r.reason.contains("the relay or the distributor changed the bytes"));
+        assertTrue(r.reason, r.reason.contains("a valid message was changed on its way"));
     }
 
     @Test
@@ -167,5 +167,58 @@ public class EncryptionAssessmentTest {
         EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, m);
         assertEquals(r.reason, Verdict.FAIL, r.verdict);
         assertTrue(r.reason, r.reason.contains("harness keys: complete"));
+    }
+
+    @Test
+    public void aProbeThatArrivesCannotStandInForAGarbageMessage() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.remove(l.size() - 1); // one garbage message did not arrive ...
+        l.add(garbage("connector", 1, 4200, false).put("raw_sha", "p9")); // ... the oversize probe did instead
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals(r.reason, Verdict.NOT_RUN, r.verdict);
+        assertTrue(r.reason, r.reason.contains("matched by hash): 2 of 3"));
+    }
+
+    @Test
+    public void garbageIsCountedByTheHashOfTheDeliveredBytes() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.set(l.size() - 1, garbage("connector", 1, 190, false).put("raw_sha", "other"));
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertTrue(r.reason, r.verdict != Verdict.PASS);
+        assertEquals("2, probes matched 0, unexplained undecryptable 1", value(r, "summary.connector.garbage_matched_by_hash"));
+    }
+
+    @Test
+    public void aSenderLineWithoutTheHashListCannotPass() {
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(fullRun("connector", 1),
+                sums(1, "G0-RESULT item=G0-3 run=r1 valid=9 garbage=3 probe=1"));
+        assertTrue(r.reason, r.verdict != Verdict.PASS);
+        assertTrue(r.reason, r.reason.contains("no garbage_sha list"));
+    }
+
+    @Test
+    public void aReactionThatWasNotMeasuredIsNotADrop() {
+        List<PushEvent> l = fullRun("connector", 1);
+        PushEvent g = new PushEvent().put("key_source", "connector").put("session", 1).put("outcome", "undecryptable")
+                .put("raw_len", 190).put("raw_sha", "g190"); // no acted field at all
+        l.set(l.size() - 1, g);
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertTrue(r.reason, r.verdict != Verdict.PASS);
+        assertTrue(r.reason, r.reason.contains("without a measured reaction"));
+    }
+
+    @Test
+    public void theWakeFetchResultIsReportedBesideTheFetchStart() {
+        List<PushEvent> l = fullRun("connector", 1);
+        l.set(1, ok("connector", 1, "wake", 2, 40).put("fetch_started", true).put("fetch", "failed"));
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(l, sums(1, LINE));
+        assertEquals("failed or no wake", value(r, "summary.connector.wake_fetch_result"));
+    }
+
+    @Test
+    public void thePassTextSaysWhatDroppedMeans() {
+        EncryptionAssessment.Result r = EncryptionAssessment.evaluate(fullRun("connector", 1), sums(1, LINE));
+        assertTrue(r.reason, r.reason.contains("flagged undecryptable by the connector"));
+        assertTrue(r.reason, r.reason.contains("product's own service code is not run"));
     }
 }

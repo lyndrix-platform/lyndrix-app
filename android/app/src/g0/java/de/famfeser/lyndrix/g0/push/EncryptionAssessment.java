@@ -47,6 +47,12 @@ public final class EncryptionAssessment {
         boolean notificationShown;
         boolean wakeFetched;
         boolean actedOnGarbage;
+        /** Undecryptable arrivals whose "acted" fields were not measured (should not happen with this build). */
+        int dropNotMeasured;
+        boolean wakeFetchOk;
+        int garbageMatched;
+        int probeMatched;
+        int unexplained;
         long maxPlain;
         long maxRaw;
         final List<Long> garbageLengths = new ArrayList<>();
@@ -86,7 +92,7 @@ public final class EncryptionAssessment {
             }
             if (connector.complete) {
                 return new Result(Verdict.PASS, "with the connector's keys: notification shown with the decrypted "
-                        + "text, wake triggered a fetch, garbage dropped; largest plaintext decrypted "
+                        + "text, wake triggered a fetch, garbage \"dropped\" (flagged undecryptable by the connector and nothing shown or requested while the receiver handled it; the product's own service code is not run); largest plaintext decrypted "
                         + connector.maxPlain + " bytes" + also, out);
             }
             if (connector.notificationShown && connector.wakeFetched && connector.problem.isEmpty()
@@ -150,13 +156,24 @@ public final class EncryptionAssessment {
                 }
                 if (PushPayload.KIND_WAKE.equals(e.get("kind")) && e.getBool("fetch_started")) {
                     r.wakeFetched = true;
+                    r.wakeFetchOk |= "ok".equals(e.get("fetch"));
                 }
                 sizeSeen |= PushPayload.KIND_SIZE.equals(e.get("kind"));
             } else if ("undecryptable".equals(outcome)) {
                 r.undecryptable++;
                 r.garbageLengths.add(e.getLong("raw_len", 0));
-                if (e.getBool("acted")) {
+                if (!e.has("acted")) {
+                    r.dropNotMeasured++;
+                } else if (e.getBool("acted")) {
                     r.actedOnGarbage = true;
+                }
+                String sha = e.get("raw_sha");
+                if (r.sender != null && contains(r.sender.get("garbage_sha"), sha)) {
+                    r.garbageMatched++;
+                } else if (r.sender != null && contains(r.sender.get("probe_sha"), sha)) {
+                    r.probeMatched++;
+                } else {
+                    r.unexplained++;
                 }
             } else if ("unparsed".equals(outcome)) {
                 r.unparsed++;
@@ -170,7 +187,8 @@ public final class EncryptionAssessment {
         StringBuilder missing = new StringBuilder();
         if (r.actedOnGarbage) {
             r.fail = true;
-            r.problem = "an undecryptable message was acted on (notification or fetch)";
+            r.problem = "an undecryptable message was acted on (the receiver showed a notification or started a "
+                    + "request while handling it)";
             return;
         }
         SenderSummary s = r.sender;
@@ -178,21 +196,27 @@ public final class EncryptionAssessment {
             int expValid = s.getInt("valid", 0);
             int expGarbage = s.getInt("garbage", 0);
             int probes = s.getInt("probe", 0);
-            if (r.validDecrypted < expValid && r.undecryptable > expGarbage + probes) {
+            if (r.validDecrypted < expValid && r.unexplained > 0) {
                 r.fail = true;
-                r.problem = (r.undecryptable - expGarbage - probes) + " message(s) that were valid when sent arrived "
-                        + "undecryptable (the sender sent " + expValid + " valid, " + expGarbage + " garbage and "
-                        + probes + " probes; the phone decrypted " + r.validDecrypted + " and could not decrypt "
-                        + r.undecryptable + "): the relay or the distributor changed the bytes";
+                r.problem = r.unexplained + " undecryptable message(s) match none of the garbage or probe messages the "
+                        + "sender printed (by the hash of the delivered bytes) while only " + r.validDecrypted + " of "
+                        + expValid + " valid messages decrypted: a valid message was changed on its way (relay or "
+                        + "distributor); the sender sent " + expGarbage + " garbage and " + probes + " probes";
                 return;
             }
             if (r.validDecrypted < expValid) {
                 missing.append(expValid - r.validDecrypted).append(" of ").append(expValid)
                         .append(" valid messages have not arrived (wait, or the sender was not run to the end); ");
             }
-            if (r.undecryptable < expGarbage) {
-                missing.append("garbage messages arrived: ").append(r.undecryptable).append(" of ").append(expGarbage)
-                        .append("; ");
+            if (expGarbage > 0 && s.get("garbage_sha").isEmpty()) {
+                missing.append("the sender line has no garbage_sha list, so the garbage that arrived cannot be told "
+                        + "from other undecryptable bytes; ");
+            } else if (r.garbageMatched < expGarbage) {
+                missing.append("garbage messages arrived (matched by hash): ").append(r.garbageMatched).append(" of ")
+                        .append(expGarbage).append("; ");
+            }
+            if (r.dropNotMeasured > 0) {
+                missing.append(r.dropNotMeasured).append(" undecryptable arrival(s) without a measured reaction; ");
             }
         } else {
             missing.append("no sender summary recorded; ");
@@ -208,10 +232,23 @@ public final class EncryptionAssessment {
         }
         r.missing = missing.toString().trim();
         r.complete = s != null && r.notificationShown && r.wakeFetched && sizeSeen
-                && r.validDecrypted >= s.getInt("valid", 0) && r.undecryptable >= s.getInt("garbage", 0);
+                && r.validDecrypted >= s.getInt("valid", 0) && r.garbageMatched >= s.getInt("garbage", 0)
+                && !s.get("garbage_sha").isEmpty() && r.dropNotMeasured == 0;
         if (!r.complete && r.missing.isEmpty()) {
             r.missing = "incomplete";
         }
+    }
+
+    private static boolean contains(String commaList, String item) {
+        if (commaList.isEmpty() || item.isEmpty()) {
+            return false;
+        }
+        for (String p : commaList.split(",")) {
+            if (p.equals(item)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void describe(List<Measurement> out, Run r) {
@@ -226,7 +263,12 @@ public final class EncryptionAssessment {
         out.add(new Measurement(p + "undecryptable_arrivals", r.undecryptable + " raw lengths " + r.garbageLengths));
         out.add(new Measurement(p + "notification_shown_with_decrypted_text", String.valueOf(r.notificationShown)));
         out.add(new Measurement(p + "wake_started_fetch", String.valueOf(r.wakeFetched)));
-        out.add(new Measurement(p + "undecryptable_acted_on", String.valueOf(r.actedOnGarbage)));
+        out.add(new Measurement(p + "undecryptable_acted_on", String.valueOf(r.actedOnGarbage)
+                + " (measured around the connector call: the system's list of this app's notifications and a count of "
+                + "requests the harness started)"));
+        out.add(new Measurement(p + "wake_fetch_result", r.wakeFetchOk ? "ok" : "failed or no wake"));
+        out.add(new Measurement(p + "garbage_matched_by_hash", r.garbageMatched + ", probes matched " + r.probeMatched
+                + ", unexplained undecryptable " + r.unexplained));
         out.add(new Measurement(p + "sender_summary", r.sender == null ? "not recorded" : r.sender.line()));
         if (!r.missing.isEmpty()) {
             out.add(new Measurement(p + "open", r.missing));

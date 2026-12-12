@@ -20,7 +20,16 @@ final class PushNotifier {
         String reason = "";
     }
 
+    /** Notifications this class posted since the process began (for measuring what a receiver did). */
+    static final java.util.concurrent.atomic.AtomicInteger POSTED = new java.util.concurrent.atomic.AtomicInteger();
+
     private PushNotifier() {
+    }
+
+    /** How many notifications of this app the system lists right now (asked of the system, not counted by us). */
+    static int activeCount(Context c) {
+        NotificationManager sys = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        return sys == null ? 0 : sys.getActiveNotifications().length;
     }
 
     static Outcome show(Context c, int seq, String title, String text) {
@@ -41,6 +50,7 @@ final class PushNotifier {
                 .setContentText(text)
                 .setAutoCancel(true)
                 .build();
+        POSTED.incrementAndGet();
         try {
             nm.notify(id, n);
         } catch (SecurityException e) {
