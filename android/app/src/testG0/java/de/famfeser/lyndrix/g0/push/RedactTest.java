@@ -40,4 +40,10 @@ public class RedactTest {
         assertEquals("sdk=35 t=1700000000123 p95=14999", Redact.scrub("sdk=35 t=1700000000123 p95=14999"));
         assertEquals("version 3.3.6 ok", Redact.scrub("version 3.3.6 ok"));
     }
+
+    @Test
+    public void aTimeOfDayIsNotAnAddress() {
+        assertEquals("night 10:00 to 12:30", Redact.scrub("night 10:00 to 12:30"));
+        assertEquals("<address removed>", Redact.scrub("localhost:8080"));
+    }
 }

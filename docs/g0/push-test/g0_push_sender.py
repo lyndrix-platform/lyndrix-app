@@ -174,6 +174,8 @@ def load_subscription(args):
         with open(args.subscription, "r", encoding="utf-8") as handle:
             data = json.load(handle)
     endpoint = args.endpoint or data.get("endpoint")
+    if args.auth or args.p256dh:
+        sys.stderr.write("warning: --auth/--p256dh put the secret into the shell history; use --subscription FILE\n")
     p256dh = args.p256dh or data.get("p256dh")
     auth = args.auth or data.get("auth")
     if not (endpoint and p256dh and auth):
@@ -265,6 +267,7 @@ def measure_clock(sub, max_requests=40, spacing=0.08):
         samples.append(sample)
         estimate = estimate_offset(samples)
         if estimate is not None:
+            say("  (clock offset uncertainty up to %d ms)" % estimate[1])
             return estimate[0]
         time.sleep(spacing)
     return None

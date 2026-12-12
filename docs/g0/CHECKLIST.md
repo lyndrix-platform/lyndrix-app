@@ -65,7 +65,7 @@ and install again (this deletes the stored results).
 - For the push items: the phone and the test server are on the same network (Wi-Fi or VPN), the ntfy app is
   installed, its default server set and logged in to the test server (see G0-1, setup), and the sender's computer has the
   subscription file.
-- Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-8, G0-3, G0-9, G0-1 (G0-1 takes two nights, so
+- Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-8, G0-3, G0-9, G0-1 (G0-1 takes four nights, so
   start it last; the nights are the only thing running).
 - The optional security steps at the end of G0-13 change phone settings. Only the owner of the phone decides
   about them. You can skip them: leave them as "not run".
@@ -313,7 +313,7 @@ saw**, not charging, battery optimisation off for **both** this app and the dist
 night with one exempt and the other not is its own group and judges nothing). A night counts only if it has
 the sender's line, a measured phone clock at start and end, a measured sender clock at start and end, a
 drift under 1 s, and no arrival before it was sent. A night in the exempt condition where nothing arrived is
-a **fail**. **Harness rule, not in the design:** at least one wake was received while the phone reported Doze
+a **fail**. **Harness rule, not in the design:** at least 10 wakes of the judged condition were received while the phone reported Doze, and the p95 of those Doze-only wakes is 15 s or less (fewer than 10: "changed", "not enough wakes in Doze to judge")
 (`isDeviceIdleMode`); the report gives "N of M received in Doze" and the Doze-only p95. The without-exemption
 nights must exist (30 wakes over two nights) and are only reported, no threshold in the design. Fewer wakes
 or nights, or a night that is invalid: "changed (partial)" with what is missing. p95 above 15 s: "fail"
@@ -512,7 +512,7 @@ vulnerability.
 
 | Item | What | This build |
 |---|---|---|
-| G0-1 | Push wake under Doze (UnifiedPush/ntfy, 30+ minutes screen off) | **in this build** (needs the test server, two nights per condition) |
+| G0-1 | Push wake under Doze (UnifiedPush/ntfy, 30+ minutes screen off) | **in this build** (needs the test server, two nights per condition, four nights in all) |
 | G0-2 | Location foreground service from a push, tap-to-share, background location | next build |
 | G0-3 | Encrypted push (RFC 8291) for notifications and wakes | **in this build** (needs the test server) |
 | G0-4 (a-f) | Assistant role listing with runtime-enabled components, keyguard observation | next build |

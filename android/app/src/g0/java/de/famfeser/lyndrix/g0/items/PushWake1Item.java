@@ -60,8 +60,10 @@ final class PushWake1Item extends G0Item {
                 + WakeAssessment.MIN_IDLE_MINUTES + " minutes (counted from the last screen-off the app saw), not "
                 + "charging, battery optimisation off for this app and the distributor. It needs at least "
                 + WakeAssessment.MIN_WAKES + " wakes over at least " + WakeAssessment.MIN_NIGHTS + " nights. As a "
-                + "harness rule (the design gives no number) at least one wake must have been received while the "
-                + "phone reported Doze; the report states how many. The same without the exemption is measured too "
+                + "harness rule (the design gives no number) at least " + WakeAssessment.MIN_DOZE_WAKES + " wakes must "
+                + "have been received while the phone reported Doze, and the p95 of those must also be "
+                + (WakeAssessment.P95_LIMIT_MS / 1000) + " s or less; with fewer the result is \"changed: not enough "
+                + "wakes in Doze to judge\". The same without the exemption is measured too "
                 + "(the design asks for the trials but names " + WakeAssessment.NO_THRESHOLD + "); screen on, "
                 + "charging and short screen-off waits are reported only (" + WakeAssessment.NO_THRESHOLD + "). A "
                 + "night in which nothing arrived although the sender sent is a failure of its condition.";

@@ -37,6 +37,9 @@ public final class WakeAssessment {
     public static final long MIN_IDLE_MINUTES = 30;
     /** Largest change of the phone-to-sender clock offset between the start and the end of a night. */
     public static final long MAX_CLOCK_DRIFT_MS = 1_000;
+
+    /** Harness rule (the design gives no number): wakes of the judged condition that must have come in Doze. */
+    public static final int MIN_DOZE_WAKES = 10;
     public static final long P95_LIMIT_MS = 15_000;
     /** Clocks of sender and phone may differ by this much before a delay is not trusted. */
     public static final long CLOCK_TOLERANCE_MS = 2_000;
@@ -145,6 +148,7 @@ public final class WakeAssessment {
         final List<Long> arrivalDelays = new ArrayList<>();
         final Set<String> nights = new HashSet<>();
         int doze;
+        int blind;
         int fetchFailed;
         int lost;
         int arrived;
@@ -174,6 +178,7 @@ public final class WakeAssessment {
         Set<Integer> known = new HashSet<>();
         int duplicates = 0;
         int foreign = 0;
+        long maxDrift = 0;
         for (Night n : nights) {
             known.add(n.session);
             String tag = "night " + n.session;
@@ -193,6 +198,14 @@ public final class WakeAssessment {
             if (accepted < sent) {
                 infra.add(tag + ": the server refused " + (sent - accepted) + " of the sender's " + sent
                         + " messages (test infrastructure, not a phone loss)");
+            }
+            // Cross-check the typed line against the messages themselves: every payload carries its run id, its
+            // number and the run's total, so a mistyped count or a line pasted for another night is caught.
+            String crossCheck = crossCheck(events, n.session, run, sent);
+            if (crossCheck != null) {
+                blockers.add(tag + ": " + crossCheck + "; the night is invalid");
+                nightLines.add(new Measurement("night." + n.session, "run " + run + ": INVALID, " + crossCheck));
+                continue;
             }
             Map<Integer, PushEvent> bySeq = new LinkedHashMap<>();
             for (PushEvent e : events) {
@@ -248,6 +261,7 @@ public final class WakeAssessment {
                         + " ms"));
                 continue;
             }
+            maxDrift = Math.max(maxDrift, drift);
             long rel = (relStart + relEnd) / 2;
             boolean impossible = false;
             for (PushEvent e : bySeq.values()) {
@@ -272,6 +286,10 @@ public final class WakeAssessment {
                 b.values.add(w);
                 if (w == Percentile.NEVER) {
                     b.fetchFailed++;
+                }
+                // The process is younger than the screen-off time it reports: screen events in between were not seen.
+                if (e.getLong("proc_up_ms", Long.MAX_VALUE) < e.getLong("screen_off_min", 0) * 60_000L) {
+                    b.blind++;
                 }
                 if (e.getBool("idle")) {
                     b.doze++;
@@ -310,7 +328,9 @@ public final class WakeAssessment {
         out.add(new Measurement("criterion.exemption", "with exemption = battery optimisation off for the test app AND "
                 + "the distributor app; without = on for both; one of each is listed apart and judged by nothing"));
         out.add(new Measurement("criterion.doze_observed", "HARNESS RULE, not in the design (no number there): at "
-                + "least one wake of the judged condition received with isDeviceIdleMode() true; the count is reported"));
+                + "least " + MIN_DOZE_WAKES + " wakes of the judged condition received with isDeviceIdleMode() true, and "
+                + "the p95 of those Doze-only wakes <= " + P95_LIMIT_MS + " ms; fewer: changed, not enough wakes in Doze "
+                + "to judge; the counts are reported"));
         out.add(new Measurement("criterion.wake_to_fetch", "sender clock stamp to end of the HTTPS fetch, the measured "
                 + "phone-to-sender clock offset removed; a failed fetch or a lost wake counts as never"));
         out.add(new Measurement("criterion.lost_wakes", "sent (from the sender's result line) minus received; a night "
@@ -347,6 +367,11 @@ public final class WakeAssessment {
             }
             out.add(new Measurement(p + "nights", String.valueOf(b.nights.size())));
             out.add(new Measurement(p + "received_in_doze", b.doze + " of " + b.arrived + " received"));
+            if (b.blind > 0) {
+                out.add(new Measurement(p + "screen_off_not_observed_throughout", b.blind + " of " + b.arrived
+                        + " received: the app's process started after the last screen-off it knows, so a screen-on "
+                        + "in between would not have been seen"));
+            }
             if (!b.dozeValues.isEmpty()) {
                 out.add(new Measurement(p + "wake_to_fetch_p95_doze_only_ms", fmt(Percentile.of(toArray(b.dozeValues), 0.95))));
             }
@@ -380,11 +405,23 @@ public final class WakeAssessment {
             return new Result(Verdict.CHANGED, "partial: p95 with exemption is " + p95 + " ms over the valid nights, but "
                     + join(blockers), out);
         }
-        if (ex.doze == 0) {
-            return new Result(Verdict.CHANGED, "p95 with exemption is " + p95 + " ms, but no wake was received "
-                    + "while the phone reported deep idle (Doze): 0 of " + ex.arrived + " received; harness rule, "
-                    + "the design gives no number; leave the phone still, unplugged and with the screen off for "
-                    + "longer and repeat", out);
+        long dozeP95 = ex.dozeValues.isEmpty() ? Percentile.NEVER : Percentile.of(toArray(ex.dozeValues), 0.95);
+        if (ex.doze >= MIN_DOZE_WAKES && (dozeP95 == Percentile.NEVER || dozeP95 > P95_LIMIT_MS)) {
+            return new Result(Verdict.FAIL, "HARNESS RULE (not in the design): p95 of the " + ex.doze + " wakes "
+                    + "received in Doze with exemption is " + (dozeP95 == Percentile.NEVER ? "never" : dozeP95 + " ms")
+                    + ", above " + P95_LIMIT_MS + " ms (all wakes together: " + p95 + " ms); the design's fallback "
+                    + "is to revisit FCM", out);
+        }
+        if (ex.doze < MIN_DOZE_WAKES) {
+            return new Result(Verdict.CHANGED, "not enough wakes in Doze to judge: " + ex.doze + " of " + ex.arrived
+                    + " received wakes with exemption came while the phone reported deep idle (Doze), the harness "
+                    + "rule (not in the design) needs " + MIN_DOZE_WAKES + "; p95 over all wakes is " + p95
+                    + " ms; leave the phone still, unplugged and with the screen off for longer and repeat", out);
+        }
+        if (p95 + maxDrift > P95_LIMIT_MS) {
+            return new Result(Verdict.CHANGED, "p95 with exemption is " + p95 + " ms, but the clocks drifted by up to "
+                    + maxDrift + " ms during the nights, so it cannot be told to be within " + P95_LIMIT_MS
+                    + " ms; repeat with better synchronised clocks", out);
         }
         if (no.n() < MIN_WAKES || no.nights.size() < MIN_NIGHTS) {
             return new Result(Verdict.CHANGED, "partial: p95 with exemption is " + p95 + " ms (limit " + P95_LIMIT_MS
@@ -395,8 +432,43 @@ public final class WakeAssessment {
         long p95No = Percentile.of(toArray(no.values), 0.95);
         return new Result(Verdict.PASS, "p95 wake-to-fetch with exemption " + p95 + " ms <= " + P95_LIMIT_MS
                 + " ms over " + ex.n() + " wakes and " + ex.nights.size() + " nights, " + ex.doze + " of them received "
-                + "in Doze (harness rule: at least one); without exemption p95 " + fmt(p95No) + " ms (" + NO_THRESHOLD
+                + "in Doze (harness rule: at least " + MIN_DOZE_WAKES + ", p95 of those " + dozeP95 + " ms, also <= "
+                + P95_LIMIT_MS + " ms); clock drift up to " + maxDrift + " ms was allowed for; without exemption p95 " + fmt(p95No) + " ms (" + NO_THRESHOLD
                 + ")", out);
+    }
+
+    /** Why the typed sender line cannot be right given the received payloads of the night, or null. */
+    static String crossCheck(List<PushEvent> events, int session, String run, int sent) {
+        boolean any = false;
+        boolean runSeen = false;
+        int maxSeq = 0;
+        int maxTotal = 0;
+        String otherRun = "";
+        for (PushEvent e : events) {
+            if (!isTiming(e) || e.getLong("session", 0) != session) {
+                continue;
+            }
+            any = true;
+            if (!run.equals(e.get("run"))) {
+                otherRun = e.get("run");
+                continue;
+            }
+            runSeen = true;
+            maxSeq = Math.max(maxSeq, (int) e.getLong("seq", 0));
+            maxTotal = Math.max(maxTotal, (int) e.getLong("total", 0));
+        }
+        if (!any) {
+            return null; // nothing arrived: the typed value stands (a zero-arrival night is a measured result)
+        }
+        if (!runSeen) {
+            return "the typed run id (" + run + ") matches none of the messages received in this night (they carry run "
+                    + otherRun + "): the sender line belongs to another night";
+        }
+        if (maxTotal != sent || maxSeq > sent) {
+            return "the sender line says " + sent + " sent but the messages say the run had " + maxTotal
+                    + " (highest number seen " + maxSeq + "): the line was typed wrongly or belongs to another run";
+        }
+        return null;
     }
 
     private static String known(Long v) {

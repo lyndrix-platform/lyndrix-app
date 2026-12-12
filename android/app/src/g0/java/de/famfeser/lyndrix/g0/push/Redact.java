@@ -66,7 +66,8 @@ public final class Redact {
         }
         // host:port (also [v6]:port and ip:port)
         int colon = t.lastIndexOf(':');
-        if (colon > 0 && colon < t.length() - 1 && allDigits(t.substring(colon + 1)) && t.length() - colon <= 6) {
+        if (colon > 0 && colon < t.length() - 1 && allDigits(t.substring(colon + 1)) && t.length() - colon <= 6
+                && !allDigits(t.substring(0, colon))) { // "10:00" is a time, not a host and port
             return true;
         }
         return isIpv4(t) || t.indexOf("::") >= 0;

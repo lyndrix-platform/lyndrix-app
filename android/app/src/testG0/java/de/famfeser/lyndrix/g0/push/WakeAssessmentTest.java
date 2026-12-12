@@ -1,6 +1,7 @@
 package de.famfeser.lyndrix.g0.push;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -26,7 +27,15 @@ public class WakeAssessmentTest {
     private static List<PushEvent> night(int session, String run, int n, long delayMs, String date, boolean doze) {
         List<PushEvent> l = new ArrayList<>();
         for (int i = 1; i <= n; i++) {
-            l.add(wake(session, run, i, delayMs + i * 10, date, doze));
+            l.add(wake(session, run, i, delayMs + i * 10, date, doze).put("total", n));
+        }
+        return l;
+    }
+
+    /** The messages of a run carry the run's total, also when some of them never arrived. */
+    private static List<PushEvent> total(List<PushEvent> l, int total) {
+        for (PushEvent e : l) {
+            e.put("total", total);
         }
         return l;
     }
@@ -159,7 +168,7 @@ public class WakeAssessmentTest {
 
     @Test
     public void lostWakesAreSentMinusReceived() {
-        List<PushEvent> l = new ArrayList<>(night(1, "e1", 14, 1000, "2026-12-01", true));
+        List<PushEvent> l = new ArrayList<>(total(night(1, "e1", 14, 1000, "2026-12-01", true), 15));
         l.addAll(night(2, "e2", 15, 1000, "2026-12-02", true));
         List<WakeAssessment.Night> n = new ArrayList<>();
         n.add(valid(1, "e1", 15, "2026-12-01", 1, 1));
@@ -171,7 +180,7 @@ public class WakeAssessmentTest {
 
     @Test
     public void twoLostWakesInThirtyFailTheP95() {
-        List<PushEvent> l = new ArrayList<>(night(1, "e1", 13, 1000, "2026-12-01", true));
+        List<PushEvent> l = new ArrayList<>(total(night(1, "e1", 13, 1000, "2026-12-01", true), 15));
         l.addAll(night(2, "e2", 15, 1000, "2026-12-02", true));
         List<WakeAssessment.Night> n = new ArrayList<>();
         n.add(valid(1, "e1", 15, "2026-12-01", 1, 1));
@@ -181,7 +190,7 @@ public class WakeAssessmentTest {
 
     @Test
     public void refusedPublishesAreAnInfrastructureProblemNotALoss() {
-        List<PushEvent> l = new ArrayList<>(night(1, "e1", 10, 1000, "2026-12-01", true));
+        List<PushEvent> l = new ArrayList<>(total(night(1, "e1", 10, 1000, "2026-12-01", true), 15));
         List<WakeAssessment.Night> n = new ArrayList<>();
         n.add(new WakeAssessment.Night(1, line("e1", 15, 10, 0, 0), 0L, 0L, 1, 1, "2026-12-01"));
         WakeAssessment.Result r = WakeAssessment.evaluate(l, n);
@@ -194,9 +203,12 @@ public class WakeAssessmentTest {
     public void wakesOfAnotherRunOrNumberAreIgnored() {
         List<PushEvent> l = fourNightEvents(3000, 3000);
         l.add(wake(1, "other", 1, 1000, "2026-12-01", true));
-        l.add(wake(1, "e1", 99, 1000, "2026-12-01", true));
         WakeAssessment.Result r = WakeAssessment.evaluate(l, fourNights());
-        assertEquals("2", value(r, "summary.other_run_or_number_ignored"));
+        assertEquals("1", value(r, "summary.other_run_or_number_ignored"));
+        // a number above the typed count is no longer ignored: the line and the messages disagree (M1)
+        l.add(wake(1, "e1", 99, 1000, "2026-12-01", true));
+        r = WakeAssessment.evaluate(l, fourNights());
+        assertTrue(r.reason, r.reason.contains("highest number seen 99") || value(r, "night.1").contains("INVALID"));
     }
 
     @Test
@@ -385,7 +397,7 @@ public class WakeAssessmentTest {
         List<WakeAssessment.Night> n = fourNights();
         n.add(valid(5, "on", 5, "2026-12-05", 1, 1));
         for (int i = 1; i <= 5; i++) {
-            l.add(wake(5, "on", i, 900_000, "2026-12-05", false).put("interactive", true).put("screen_off_min", 0));
+            l.add(wake(5, "on", i, 900_000, "2026-12-05", false).put("interactive", true).put("screen_off_min", 0).put("total", 5));
         }
         WakeAssessment.Result r = WakeAssessment.evaluate(l, n);
         assertEquals(r.reason, Verdict.PASS, r.verdict);
@@ -397,7 +409,7 @@ public class WakeAssessmentTest {
         List<PushEvent> l = fourNightEvents(3000, 3000);
         List<WakeAssessment.Night> n = fourNights();
         n.add(valid(5, "c", 1, "2026-12-05", 1, 1));
-        l.add(wake(5, "c", 1, 90_000, "2026-12-05", true).put("charging", true));
+        l.add(wake(5, "c", 1, 90_000, "2026-12-05", true).put("charging", true).put("total", 1));
         WakeAssessment.Result r = WakeAssessment.evaluate(l, n);
         assertEquals(Verdict.PASS, r.verdict);
         assertEquals("1 (arrived 1, lost 0, fetch failed 0)", value(r, "summary.screen_off_charging.wakes"));
@@ -420,5 +432,106 @@ public class WakeAssessmentTest {
         assertTrue(value(r, "criterion.without_exemption").contains("no threshold in the design"));
         assertTrue(value(r, "criterion.screen_on_and_short_off").contains("no threshold in the design"));
         assertFalse(value(r, "criterion.exemption").isEmpty());
+    }
+
+    // --- M1: the typed line is checked against the messages ---------------------------------------------------------
+
+    @Test
+    public void aTypedCountThatIsTooLowBlocksTheNight() {
+        List<WakeAssessment.Night> nights = fourNights();
+        nights.set(0, valid(1, "e1", 12, "2026-12-01", 1, 1)); // the payloads say 15
+        WakeAssessment.Result r = WakeAssessment.evaluate(fourNightEvents(3000, 3000), nights);
+        assertNotEquals(r.reason, Verdict.PASS, r.verdict);
+        assertTrue(r.reason, r.reason.contains("night 1"));
+        assertTrue(r.reason, r.reason.contains("says 12 sent but the messages say the run had 15"));
+        assertTrue(value(r, "night.1").startsWith("run e1: INVALID"));
+    }
+
+    @Test
+    public void aLineTypedForAnotherNightBlocksTheNight() {
+        List<WakeAssessment.Night> nights = fourNights();
+        nights.set(1, valid(2, "e1", 15, "2026-12-02", 1, 1)); // night 2's messages carry run e2
+        WakeAssessment.Result r = WakeAssessment.evaluate(fourNightEvents(3000, 3000), nights);
+        assertNotEquals(r.reason, Verdict.PASS, r.verdict);
+        assertTrue(r.reason, r.reason.contains("matches none of the messages received in this night"));
+    }
+
+    @Test
+    public void withoutAnyPayloadTheTypedValueStandsAndZeroArrivalsIsAMeasuredFail() {
+        List<WakeAssessment.Night> nights = new ArrayList<>();
+        nights.add(valid(1, "e1", 15, "2026-12-01", 1, 1));
+        WakeAssessment.Result r = WakeAssessment.evaluate(new ArrayList<PushEvent>(), nights);
+        assertEquals(r.reason, Verdict.FAIL, r.verdict);
+        assertEquals(null, WakeAssessment.crossCheck(new ArrayList<PushEvent>(), 1, "e1", 15));
+    }
+
+    @Test
+    public void aCorrectLineIsNotBlocked() {
+        assertEquals(null, WakeAssessment.crossCheck(night(1, "e1", 15, 1000, "d", true), 1, "e1", 15));
+    }
+
+    // --- M2: Doze rule of the harness ---------------------------------------------------------------------------------
+
+    private static List<PushEvent> withDozeWakes(int dozeCount) {
+        List<PushEvent> l = fourNightEvents(3000, 3000);
+        int seen = 0;
+        for (PushEvent e : l) {
+            if (e.getLong("exempt_app", 1) == 1) {
+                e.put("idle", seen++ < dozeCount);
+            }
+        }
+        return l;
+    }
+
+    @Test
+    public void nineDozeWakesAreNotEnoughToJudge() {
+        WakeAssessment.Result r = WakeAssessment.evaluate(withDozeWakes(9), fourNights());
+        assertEquals(r.reason, Verdict.CHANGED, r.verdict);
+        assertTrue(r.reason, r.reason.contains("not enough wakes in Doze to judge"));
+        assertTrue(r.reason, r.reason.contains("9 of 30"));
+    }
+
+    @Test
+    public void tenDozeWakesPass() {
+        WakeAssessment.Result r = WakeAssessment.evaluate(withDozeWakes(10), fourNights());
+        assertEquals(r.reason, Verdict.PASS, r.verdict);
+        assertTrue(r.reason, r.reason.contains("at least 10"));
+    }
+
+    @Test
+    public void aSlowDozeP95FailsAsAHarnessRuleEvenWhenAllWakesTogetherPass() {
+        // 2 exempt nights of 50 wakes: 10 in Doze, one of them slow (20 s); overall p95 stays fast.
+        List<PushEvent> l = new ArrayList<>();
+        List<WakeAssessment.Night> nights = new ArrayList<>();
+        nights.add(valid(1, "e1", 50, "2026-12-01", 1, 1));
+        nights.add(valid(2, "e2", 50, "2026-12-02", 1, 1));
+        l.addAll(night(1, "e1", 50, 3000, "2026-12-01", false));
+        l.addAll(night(2, "e2", 50, 3000, "2026-12-02", false));
+        for (int i = 0; i < 10; i++) {
+            l.get(i).put("idle", true);
+        }
+        l.get(0).put("fetch_done", l.get(0).getLong("sent", 0) + 20_000);
+        WakeAssessment.Result r = WakeAssessment.evaluate(l, nights);
+        assertEquals(r.reason, Verdict.FAIL, r.verdict);
+        assertTrue(r.reason, r.reason.startsWith("HARNESS RULE"));
+    }
+
+    @Test
+    public void clockDriftIsAddedAsAMarginToTheLimit() {
+        List<WakeAssessment.Night> nights = fourNights();
+        // 14.5 s p95 and 900 ms drift on night 1: cannot be told to be within 15 s
+        nights.set(0, new WakeAssessment.Night(1, line("e1", 15, 15, 0, 900), 0L, 0L, 1, 1, "2026-12-01"));
+        List<PushEvent> l = fourNightEvents(14_400, 3000);
+        WakeAssessment.Result r = WakeAssessment.evaluate(l, nights);
+        assertEquals(r.reason, Verdict.CHANGED, r.verdict);
+        assertTrue(r.reason, r.reason.contains("drifted"));
+    }
+
+    @Test
+    public void wakesAfterAProcessRestartAreFlaggedAsNotObservedThroughout() {
+        List<PushEvent> l = fourNightEvents(3000, 3000);
+        l.get(0).put("proc_up_ms", 60_000L); // the process is 1 minute old, the screen went off 40 minutes ago
+        WakeAssessment.Result r = WakeAssessment.evaluate(l, fourNights());
+        assertTrue(value(r, "summary.idle_30_min_with_exemption.screen_off_not_observed_throughout").startsWith("1 of 30"));
     }
 }

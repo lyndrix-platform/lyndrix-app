@@ -84,7 +84,7 @@ leaves no trace there.
 | `timing --count 15 --interval 2400 --start-delay 1800` | G0-1 | wake messages numbered 1..N and stamped with the sender's clock, one every `--interval` seconds after `--start-delay` seconds; `--priority normal|high`; measures its own clock against the server's `Date` header before the first and after the last message; the last line carries run id, number sent and accepted, first and last sent-at and both clock offsets |
 | `rights` | G0-9 | publish with the token, anonymously, with a wrong token; then subscribe anonymously; prints every HTTP status; `--variant anon_open` says the server was opened on purpose |
 
-Run `timing` twice (two nights) per condition; the checklist has the plan. Before a run, compare the clocks:
+Run `timing` for four nights (two per condition); the checklist has the plan. Before a run, compare the clocks:
 the harness shows the phone's time (button "Show this phone's clock"); sender and phone should agree within
 about a second (NTP on both).
 

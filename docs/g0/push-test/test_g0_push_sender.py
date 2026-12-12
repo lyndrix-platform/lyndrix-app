@@ -246,6 +246,10 @@ class TimingTest(unittest.TestCase):
         self.assertLess(abs(int(fields["clock_start"]) - 2500), 150)
         self.assertLess(abs(int(fields["clock_end"]) - 2500), 150)
 
+    def test_every_timing_payload_carries_its_number_and_the_runs_total(self):
+        self.assertEqual(b"G0|1|timing|r9|4|15|1700000000000|high|wake|", sender.payload(
+            "timing", "r9", 4, 15, "high", "wake", "", sent_at_ms=1700000000000))
+
     def test_without_a_measurable_clock_the_line_has_no_clock_fields(self):
         out = io.StringIO()
         with mock.patch.object(sender, "http", lambda *a, **k: (200, "")), redirect_stdout(out), \
