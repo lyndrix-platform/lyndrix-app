@@ -1,9 +1,18 @@
 # G0 device test checklist (build 2)
 
 Real-device tests for the Lyndrix phone app, run on the reference phone (a current Samsung flagship,
-Android 16 / One UI). This build covers three items; the others follow in the next build. The test app
-needs no server and has no network permission at all: every result stays on the phone until you export the
-report.
+Android 16 / One UI). This build covers eight items (G0-1, G0-3, G0-7, G0-8, G0-9, G0-10, G0-12, G0-13); the
+others follow in a later build. G0-7, G0-12, G0-13 and the standard run of G0-8 need no server. The push items
+(G0-1, G0-3, G0-9) need a **throwaway ntfy test server** and a **UnifiedPush distributor app** on the phone;
+the supervisor sets up the server (see "Supervisor: server side of the push tests" below and
+`docs/g0/push-test/README.md`).
+
+**What this build asks for that the earlier one did not:** the g0 build now has the INTERNET permission
+(the push tests talk to the test server), allows plain HTTP (cleartext) to any address through a network
+security config **in the g0 build only**, and switches Auto Backup **on** (G0-8 tests the backup rules). Prod
+and dev builds are untouched. Results still stay on the phone until you export the report; the app contacts
+only the server address you register through the distributor (the HTTPS/HTTP "fetch" of G0-1 and G0-3 goes to
+that same server).
 
 > **Before you start**
 > - Install **only the APK the supervisor hands over** (or the artifact of the run you were told to use).
@@ -13,6 +22,13 @@ report.
 > - G0-13 step 5 must be done with the phone **locked when the notification is posted**, and you must tap
 >   the action without unlocking first.
 > - G0-12: **stay in flight mode until the fifth offline recognition run has finished.**
+> - Push items (G0-1, G0-3, G0-9): **install the distributor app (ntfy) first** and add the test server's
+>   read-only login in it; the supervisor gives you the address and the password. Never use your own ntfy
+>   account or topic.
+> - The subscription file (`g0-subscription.json`) holds a secret (the auth secret and the address of a
+>   throwaway subscription). Send it only to whoever runs the sender, and delete it afterwards.
+> - G0-1 needs **two nights** per condition: start the idle phase in the evening, do not touch the phone.
+> - G0-8: the optional restore run needs a second phone or an uninstall and restore; the standard run does not.
 
 ## Install and update
 
@@ -34,7 +50,11 @@ and install again (this deletes the stored results).
 - The phone has a screen lock (PIN, pattern or password) **and** at least one fingerprint (or face)
   enrolled. G0-13 cannot run without it.
 - Charge above 50 percent, Wi-Fi on, notifications allowed for the app.
-- Do the items in this order: G0-7, G0-12, G0-13.
+- For the push items: the phone and the test server are on the same network (Wi-Fi or VPN), the ntfy app is
+  installed and logged in to the test server (see G0-1, setup), and the sender's computer has the
+  subscription file.
+- Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-8, G0-3, G0-9, G0-1 (G0-1 takes two nights, so
+  start its idle phase last and let it run while you do nothing else).
 - The optional security steps at the end of G0-13 change phone settings. Only the owner of the phone decides
   about them. You can skip them: leave them as "not run".
 
@@ -72,8 +92,8 @@ notes field.
 from a reference implementation). The app suggests **changed** ("partial: phone side only") until the server
 direction is recorded; only then **pass**. A failed phone check or a failed server check is **fail**.
 Covered: ECDH P-256, HKDF-SHA-256, AES-GCM and ECDSA P-256 on the phone, the sealed-box layout and the
-presence statement. Not covered: the server direction (until recorded) and RFC 8291 push encryption (not in
-this build, it belongs to G0-3).
+presence statement. Not covered: the server direction (until recorded). RFC 8291 push encryption is covered
+by G0-3, not by this item.
 
 ## G0-12 On-device speech recognition and synthesis (German)
 
@@ -187,6 +207,224 @@ settings path you used and which fingerprint or lock changes you made. The `key_
 **Hand over:** `sign.statement_utf8`, `sign.statement_hex`, `sign.signature_der_hex`, `sign.public_point_hex`
 and `sign.signed_layout` describe the exact bytes that were signed, so the server side can verify them.
 
+## Supervisor: server side of the push tests
+
+The push items G0-1, G0-3 and G0-9 need a throwaway test server and a sender, both in `docs/g0/push-test/`
+(`README.md` there has every command). Summary of what the supervisor does:
+
+1. On a development host reachable by the phone: copy `.env.example` to `.env`, set the bind address and
+   the base URL (`CHANGE_ME` is refused), `docker compose up -d`. One port, one address, plain HTTP,
+   default access deny-all.
+2. Read the generated credentials once: `docker compose exec ntfy cat /var/lib/ntfy/g0-credentials.txt`.
+   The `phone_password` goes to the tester (login of the distributor); the `core_token` stays with the
+   sender (`G0_PUSH_TOKEN`).
+3. Give the tester the **server address** (`G0_BASE_URL`). The address is typed on the phone; it is not in
+   this repository or in the app.
+4. On the sender's machine: `pip install cryptography`, receive `g0-subscription.json` from the tester, run
+   the commands named in each item.
+5. For G0-9 the optional variants (anonymous write access, anonymous read access) are switched with `ntfy
+   access` on the server; the README lists the commands and how to reset them.
+6. After the tests: `docker compose down -v`, delete the subscription file and `.env`.
+
+The sender prints the server's answer for every case and a last line `G0-RESULT ...`. **The tester pastes
+that line into the item** (button "Record the sender's result line"); without it the phone cannot know
+what was sent, and the item stays "not run" or "changed".
+
+## G0-1 Push wake under Doze
+
+**Design:** a UnifiedPush/ntfy wake with the screen off 30+ minutes, with and without battery-optimisation
+exemption, at least 30 wakes over two nights per condition. Pass: p95 wake-to-fetch 15 s or less with the
+exemption. If it fails, the design revisits FCM.
+
+**Setup, once** (supervisor and tester)
+1. Install the **ntfy** app from F-Droid or Google Play as the distributor. In ntfy: Settings, set the
+   default server to the test server's address, and add the user `phone` with its password (Manage users).
+   Allow notifications for ntfy. Turn UnifiedPush on in ntfy if it asks.
+2. In the G0 app open G0-1: "A. Register with the UnifiedPush distributor", then "D. Check registration ..."
+   (it must say registered), "E. Allow notifications" if Android asks. "C. Share the subscription as a file"
+   and send the file to the sender's computer.
+3. Compare clocks: "4. Show this phone's clock" and the sender's computer must agree within about a second.
+
+**One run (one night), per condition**
+1. Condition **with exemption**: "3. Open the system's battery optimisation list" and set this app (and ntfy)
+   to "Unrestricted" / "Not optimised". Condition **without**: leave both at the default, or set them back.
+   Note which condition in the notes. "D. Check ..." records the state for the report.
+2. In the evening: tap "1. Start the idle phase", tap "2. Declare the state you left the app in" and choose
+   what you did (foreground, left with Home, swiped away from recents, after a reboot), lock the phone,
+   unplug it, put it down. **Do not open the G0 app again** until the morning: opening it ends the idle phase
+   and later wakes are not counted as idle.
+3. The sender runs `timing` (for example `--count 15 --interval 2400 --start-delay 1800`: 15 wakes, the
+   first after 30 minutes, one every 40 minutes, so about 10 hours). Run the same the next night.
+4. In the morning open G0-1 and read the measurements: `summary.idle_30_min_with_exemption.*` and
+   `.without_exemption.*` give number of wakes, nights, median, p95, worst and how many never arrived or
+   whose fetch failed. Every message is one `msg.NNNN` line with the phone's state at receipt.
+5. Record the sender's last line (`G0-RESULT item=G0-1 ...`) if you want the app to count lost messages
+   (without it, messages that never arrived are not known).
+6. Write in the notes: which nights, which condition, which phone settings, what you did with the phone.
+
+**Pass rule, as implemented.** From the design: p95 wake-to-fetch **15 s or less** with the exemption, **at
+least 30 wakes over at least two nights**, screen off for **30 minutes or more**. The app adds nothing else
+that affects the number, with these precise readings of the design: wake-to-fetch is the time from the
+sender's clock stamp to the end of the phone's HTTPS request to the test server's health address; a wake that
+never arrived or whose request failed counts as "never" (worst possible); the judged condition is screen off,
+not charging, at least 30 minutes after "Start the idle phase", battery optimisation off for this app. A
+pass also needs at least one wake received while the phone reported Doze (`idle` true), **a rule of the
+harness, the design gives no number**; and it needs the without-exemption trials (30 wakes over two nights)
+to exist, with no threshold: the design names none, only its numbers are reported. Fewer wakes or nights:
+"changed (partial)" with what is missing. A p95 above 15 s: "fail" (revisit FCM). Screen-on and short
+screen-off wakes are listed as a baseline and judged by nothing ("no threshold in the design").
+
+**What this does not prove:** the delay to the Lyndrix backend (the request goes to the push server); that the
+ntfy app or the OEM will behave the same after an update or on another phone; that Doze was the cause of any
+delay; the declared app state is your statement. Samsung's own "sleeping apps" list can stop the distributor:
+if wakes never arrive, check it and say so in the notes.
+
+**Developer variant (not for the tester):** with a cable, `adb shell dumpsys deviceidle force-idle` and a short
+sender run gives numbers in minutes; the README of the push kit has the commands. It does not produce a
+verdict, because the idle phase is shorter than 30 minutes.
+
+## G0-3 Encrypted push end to end
+
+**Design:** RFC 8291 encrypted notifications and wakes through the ntfy relay and connector 3.x, decrypted on
+the phone; an undecryptable message is dropped. Pass: the notification shows the decrypted text, the wake
+triggers a fetch, garbage is dropped. Fail: wake-then-fetch for notifications and a revisit of ADR-0003.
+
+**Setup:** as in G0-1, setup (distributor, login, register, share subscription). The **key source** shown in
+"D" must be `connector` for a run that can pass: it uses the connector library's own key generation and
+decryption, which is what the product uses. The other source `harness` uses this app's own RFC 8291 code
+and exists to check the tool chain (button G switches it; unregister first).
+
+**Steps**
+1. Tap "1. Start a new run". Then the sender runs `encrypted` (about 15 seconds). **Look at the phone**: a
+   notification with the text "Decrypted text ..." and a title "G0 test notification" must appear. Three
+   other messages are garbage; they must show nothing.
+2. When the sender has finished, tap "2. Record the sender's result line" and paste its last line
+   (`G0-RESULT item=G0-3 ...`).
+3. "3. Run the RFC 8291 example on this phone" once: the phone encrypts and decrypts the example of the RFC
+   with its own crypto.
+4. Optional: switch the key source (F unregister, G switch, A register, share the new subscription) and repeat
+   to compare the harness code with the connector.
+5. Note in the notes what you saw (was the text right, a second notification for garbage, sound).
+
+**Pass rule, as implemented** (key source `connector`, one run, with the sender line): a notification was
+shown **and** the system lists it with the decrypted text; the wake message started an HTTPS request to the
+test server; every garbage message produced no notification and no request (it arrived undecryptable, or not
+at all, and nothing was done); all valid messages arrived. **Fail:** garbage was acted on, or valid messages
+arrived undecryptable. **Changed (partial):** only the `harness` key source, or no sender line recorded, or
+garbage never reached the app (so "dropped" is not measured). **Not run:** something of the run is missing.
+The size ladder (100 to 3993 bytes of plaintext, the RFC limit with a 4096-byte body) is **reported**:
+`summary.*.max_plaintext_decrypted` is the largest message that survived the relay, and the raw length and
+hash prefix of every message as the distributor delivered it are in the `msg` lines; the design names the
+4096-byte limit and no further threshold, so a smaller surviving size is reported, not failed ("no threshold
+in the design" beyond the RFC limit). A message that decrypts proves its bytes arrived unchanged (the
+authentication tag covers all of them); for garbage compare the length and hash prefix with the sender's
+printout.
+
+**What this does not prove:** the product's own push service wiring (the harness uses the connector's
+receiver hook to see the raw bytes); how the notification looks on the lock screen; the encryption of the
+device-bridge plugin on the Lyndrix side (the sender here is a stand-in); behaviour with another distributor.
+Whether a relay forwards undecryptable messages at all is a property of ntfy and the distributor, which the
+run shows.
+
+## G0-8 Credential backup and restore
+
+**Design:** the device credential is an Android Keystore AES-GCM key plus an own encrypted file, kept out of
+backups (`dataExtractionRules` and `fullBackupContent`). After a restore on a new phone the decryption fails
+and a new enrollment works; no presence key survives. Pass: decrypt fails, re-enroll works, no presence key
+survives. Fail: adjust the backup rules.
+
+**What the build contains:** the g0 manifest sets Auto Backup on (unlike the other test builds), a backup
+agent that only logs, and rules that back up only the folder `g0_backup_test`, **excluding**
+`g0_backup_test/credentials` (the test credential). Next to it a **canary file** (kept in the backup on
+purpose: if it comes back on another install, a restore really happened) and a **control file** (encrypted
+with the same keystore key, not excluded: it must be useless after a restore). Nothing of this is a real
+credential.
+
+**Standard run** (one phone, changes no phone setting, about two minutes)
+1. "1. Write the test credentials", then "2. Run the standard checks".
+2. Read the measurements: `rules.*` (what the rules say for cloud backup, device transfer and the older
+   format), `keystore.key` (not exportable, hardware backing), `lost_key.*` (the credential file does not
+   decrypt without the key, nor with a new key under the same alias), `reenroll.result`, and the presence key.
+3. The app suggests **changed (partial)** when everything checked is right: the standard run **cannot** show
+   what the operating system really leaves out of a backup, so it never says pass alone.
+
+**Restore run (optional, marked with its effort):** needs a real backup and restore.
+- *Effort, low (developer, with a cable, about 15 minutes):* a backup transport must be available (for
+  example the local transport: `adb shell bmgr transport com.android.localtransport/.LocalTransport`; some
+  phones do not offer it). Then `adb shell bmgr backupnow de.famfeser.lyndrix.g0`, `adb uninstall
+  de.famfeser.lyndrix.g0`, install the APK again, `adb shell bmgr list sets` for the token and `adb shell
+  bmgr restore <token> de.famfeser.lyndrix.g0`. Uninstalling also deletes the keystore keys, as on a new
+  phone. After the restore do steps 3 and 4 below **before anything else**.
+- *Effort, high (tester):* device transfer or a Google backup of the phone to a second phone (Smart Switch,
+  or backup and restore with a Google account), with this app installed on the second phone first from the
+  restore. Needs a spare phone and an hour or more; cloud restore of a sideloaded app may not happen at all
+  (the phone's backup settings decide). If nothing comes back, the canary is missing and the app says the
+  restore was not observed.
+3. On the restored phone, **first thing**: "3. After a restore: check what came back". Do not run buttons 1 or 2.
+4. "4. Show the system backup agent's log" to see what the system restored.
+5. Set the result.
+
+**Pass rule, as implemented.** **Pass** only with an observed restore: the canary comes from another install
+(the restore really happened); the credential file is absent (excluded); the keystore key `g0_credential_key`
+is absent; the presence key `g0_presence_key` is absent; the control file (encrypted with the old key) is
+present and **does not decrypt**; and a new enrollment (new key, new credential) works. **Fail:** the credential
+file or a key came back, the control file decrypts, or re-enrollment fails (design: adjust the backup rules).
+**Changed (partial):** the standard run only. The standard run checks: backup flag on, credential excluded
+in all three rule sections while the canary is kept (so the rules are not "exclude everything"), key not
+exportable, a lost key breaks decryption, re-enroll works, presence key is a keystore entry. The design gives
+no further threshold.
+
+**What this does not prove:** the standard run does not prove that Android honours the rules on a real
+backup or restore, that the Keystore key stays behind on a new phone (that is by design of the hardware but
+only a restore shows it), or anything about vendor backup tools (Smart Switch may handle app data its own
+way); it cannot prove that no copy of a credential exists in another place (logs, caches).
+
+## G0-9 Who can publish to push topics
+
+**Design:** the core publishes with its own token, anonymous publishing is denied, UnifiedPush delivery
+still works. Pass: delivery works. Fail: accept anonymous publishing to push topics and state it (ADR-0003).
+Only on a **throwaway server with authentication**, never the production server.
+
+**Setup:** as G0-1 (distributor logged in with the **read-only** user, subscription shared). The server's
+default is deny-all with the `core` token write-only on `up*`, as in the push kit.
+
+**Steps**
+1. Tap "1. Start a new run".
+2. The sender runs `rights` (about 15 seconds). It publishes with the token, anonymously and with a wrong
+   token, then tries to subscribe anonymously. Nothing needs doing on the phone; a notification is not shown
+   (the messages are recorded).
+3. Tap "2. Record the sender's result line" and paste the last line (`G0-RESULT item=G0-9 ...`).
+4. Read `arrived.token`, `arrived.anon`, `arrived.wrong_token` and `sender.status.*`.
+5. Optional, supervisor: switch the server to anonymous write access (README of the push kit) and repeat with
+   "Start a new run": the item shows what that changes.
+
+**Pass rule, as implemented.** **Pass:** the token publish was accepted (2xx) and arrived on the phone; the
+anonymous and the wrong-token publish were answered 401 or 403 and did not arrive; the anonymous subscribe
+was answered 401 or 403. **Fail:** the token publish was accepted but did not arrive (delivery does not
+work: check the distributor's login first); anonymous or wrong-token publishing was accepted or arrived
+(fallback per ADR-0003: accept anonymous publishing and state it). **Changed:** everything as above but the
+topic can be subscribed to anonymously (the design's pass text does not mention it; measured because an
+anonymous reader would see when messages arrive). **Not run:** the token publish was refused or the server
+was unreachable, a denial case has an undecided status (for example 429 or no connection), or no sender line.
+
+**What this does not prove:** the behaviour of the production server (other version, proxy, rules); that the
+rules still hold after a server update; whether anonymous access would be accepted in the end (that is a
+decision, not a measurement).
+
+## G0-10 App framework version decision
+
+**Design:** decide between staying on the Capacitor 7.x line with a risk note and moving to a patched
+release (8.3.9, 8.7.0 or 9.2.0) with a trusted origin. **This item has no pass rule**: the app records the
+versions of this build and a free-text decision, "decided by the supervisor"; it never suggests a result.
+
+**Steps:** tap "1. Record the versions of this build" (Capacitor Android/Core/CLI, Android Gradle plugin,
+Gradle, compile/target/min SDK, UnifiedPush connector); the supervisor reads them, takes the decision and
+types it with "2. Write the decision (supervisor)" (which line, why, with which risk note). The report shows
+the item as "decision item, decided by the supervisor".
+
+**What this does not prove:** the versions are read when the app is built; the item does not assess any
+vulnerability.
+
 ## Export the report
 
 1. On the start screen tap "Export report (JSON + Markdown) and share".
@@ -196,8 +434,11 @@ and `sign.signed_layout` describe the exact bytes that were signed, so the serve
    display string, whether a screen lock is set, the app build and commit, and per item the result, the
    measurements, your notes and a timestamp. It also holds your spoken test sentence as recognised text and
    the attestation certificates of the test key, which can be specific to the phone's batch or device. It
-   contains no account names, no server addresses and no device serial number or advertising id. **Send it
-   only to the design team and do not post it publicly.**
+   contains no account names, no device serial number or advertising id, and **no server address**: the push
+   items store only a short hash prefix of the endpoint, never the address, the topic or the keys (the
+   subscription file you share with the sender is a separate file and is not part of the report). The push
+   items do list the distributor app's package name and the phone's state at every message. **Send it only to
+   the design team and do not post it publicly.**
 
 ## When you are done
 
@@ -205,25 +446,28 @@ and `sign.signed_layout` describe the exact bytes that were signed, so the serve
 2. Delete the shared copies you do not need (in the mail or messenger app, the downloads folder, the APK
    zip).
 3. If you added a fingerprint (optional step O1), delete it in the phone's settings.
-4. Uninstall **Lyndrix G0** (Settings > Apps). This removes the app's results (`g0_state`), the report
-   copies in its private folder and the test key `g0_presence_key` from the keystore.
-5. Switch "install unknown apps" off again for the file manager (or browser) you used.
-6. Make sure flight mode is off and the screen lock and your fingerprints are as you want them.
+4. Push items: tap "F. Unregister" in G0-1, then remove the test server's user from the ntfy app, set ntfy's
+   default server back, delete `g0-subscription.json` everywhere you sent it.
+5. Uninstall **Lyndrix G0** (Settings > Apps). This removes the app's results (`g0_state`), the report
+   copies in its private folder, the test keys `g0_presence_key` and `g0_credential_key` from the keystore
+   and the G0-8 test files.
+6. Switch "install unknown apps" off again for the file manager (or browser) you used.
+7. Make sure flight mode is off and the screen lock and your fingerprints are as you want them.
 
 ## All G0 items of the design
 
 | Item | What | This build |
 |---|---|---|
-| G0-1 | Push wake under Doze (UnifiedPush/ntfy, 30+ minutes screen off) | next build |
+| G0-1 | Push wake under Doze (UnifiedPush/ntfy, 30+ minutes screen off) | **in this build** (needs the test server, two nights per condition) |
 | G0-2 | Location foreground service from a push, tap-to-share, background location | next build |
-| G0-3 | Encrypted push (RFC 8291) for notifications and wakes | next build |
+| G0-3 | Encrypted push (RFC 8291) for notifications and wakes | **in this build** (needs the test server) |
 | G0-4 (a-f) | Assistant role listing with runtime-enabled components, keyguard observation | next build |
 | G0-5 | Microphone from the remote-loaded UI (getUserMedia, AudioWorklet, audio focus) | next build |
 | G0-6 | Wi-Fi name permissions, activity and step APIs without Play Services | next build |
 | G0-7 | Crypto with the declared dependencies, sealed reports, presence signatures | **in this build** (phone side; server direction recorded by hand) |
-| G0-8 | Credential backup and restore on a new phone | next build |
-| G0-9 | Who can publish to push topics (throwaway test server) | next build |
-| G0-10 | App framework line (7.x with risk note or patched release) | next build |
+| G0-8 | Credential backup and restore on a new phone | **in this build** (standard run on one phone; restore run optional, needs a second phone or adb) |
+| G0-9 | Who can publish to push topics (throwaway test server) | **in this build** (needs the test server) |
+| G0-10 | App framework line (7.x with risk note or patched release) | **in this build** (decision item, no pass rule) |
 | G0-11 | Background answer and periodic report per capability | next build |
 | G0-12 | On-device speech recognition and synthesis | **in this build** |
 | G0-13 | Keystore key with per-use authentication, notification prompt, attestation | **in this build** |
