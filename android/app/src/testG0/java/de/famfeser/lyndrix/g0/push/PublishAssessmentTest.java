@@ -1,6 +1,7 @@
 package de.famfeser.lyndrix.g0.push;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import de.famfeser.lyndrix.g0.report.Verdict;
@@ -39,10 +40,30 @@ public class PublishAssessmentTest {
     }
 
     @Test
-    public void anonymousPublishingThatIsAcceptedFailsWithTheDesignFallback() {
+    public void anOpenServerIsASetupFailureNeverTheAdrFallback() {
         PublishAssessment.Result r = PublishAssessment.evaluate(arrived("token", "anon"), summary(200, 200, 403, 403));
         assertEquals(Verdict.FAIL, r.verdict);
-        assertTrue(r.reason, r.reason.contains("accept anonymous publishing"));
+        assertTrue(r.reason, r.reason.contains("access control is not effective"));
+        assertTrue(r.reason, r.reason.contains("fix the server and repeat"));
+        assertFalse(r.reason, r.reason.contains("fallback applies"));
+        assertFalse(r.reason, r.reason.contains("accept anonymous publishing to push"));
+    }
+
+    @Test
+    public void aServerOpenedOnPurposeIsChangedAndSaysSo() {
+        SenderSummary s = SenderSummary.parse("G0-RESULT item=G0-9 run=r1 token=200 anon=200 wrong=403 "
+                + "anon_subscribe=403 variant=anon_open");
+        PublishAssessment.Result r = PublishAssessment.evaluate(arrived("token", "anon"), s);
+        assertEquals(Verdict.CHANGED, r.verdict);
+        assertTrue(r.reason, r.reason.contains("opened on purpose"));
+    }
+
+    @Test
+    public void theAdrFallbackIsASeparateFindingWhenDeliveryNeedsAnonymousPublishing() {
+        PublishAssessment.Result r = PublishAssessment.evaluate(arrived("anon"), summary(200, 200, 403, 403));
+        assertEquals(Verdict.FAIL, r.verdict);
+        assertTrue(r.reason, r.reason.contains("ADR-0003 fallback applies"));
+        assertTrue(r.reason, r.reason.contains("NEEDS anonymous publishing"));
     }
 
     @Test
@@ -57,6 +78,7 @@ public class PublishAssessmentTest {
         PublishAssessment.Result r = PublishAssessment.evaluate(arrived(), summary(200, 403, 403, 403));
         assertEquals(Verdict.FAIL, r.verdict);
         assertTrue(r.reason, r.reason.contains("did not arrive"));
+        assertFalse(r.reason, r.reason.contains("fallback applies"));
     }
 
     @Test

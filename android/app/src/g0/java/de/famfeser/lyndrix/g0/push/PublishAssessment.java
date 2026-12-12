@@ -84,20 +84,32 @@ public final class PublishAssessment {
             return new Result(Verdict.NOT_RUN, "the server answered " + sToken + " to the publish with the token; fix "
                     + "the server side (user, token, write access to the topic) and run the sender again", out);
         }
+        boolean openOnPurpose = "anon_open".equals(summary.get("variant"));
         if (!token) {
+            if (anon && accepted(sAnon)) {
+                // The one case the design's fallback is for: delivery works only without authentication.
+                return new Result(Verdict.FAIL, "delivery with the token does not work but anonymous publishing "
+                        + "arrived: delivery NEEDS anonymous publishing here (check first that the distributor on the "
+                        + "phone has its read-only user); ADR-0003 fallback applies: accept anonymous publishing to "
+                        + "push topics and state it (undecryptable messages are dropped and rate-limited)", out);
+            }
             return new Result(Verdict.FAIL, "the server accepted the publish with the token but the message did not "
                     + "arrive on the phone: delivery with authenticated publishing does not work here (check first "
-                    + "that the distributor on the phone has its read-only user for this server); design fallback: "
-                    + "accept anonymous publishing to push topics and state it", out);
+                    + "that the distributor on the phone has its read-only user for this server and the address "
+                    + "it uses); this alone is not the ADR-0003 fallback, which needs delivery to work without "
+                    + "authentication", out);
         }
-        if (accepted(sAnon) || anon) {
-            return new Result(Verdict.FAIL, "anonymous publishing is not denied (status " + sAnon + ", arrived on the "
-                    + "phone: " + anon + "); design fallback: accept anonymous publishing to push topics and state "
-                    + "it (undecryptable messages are dropped and rate-limited)", out);
-        }
-        if (accepted(sWrong) || wrong) {
-            return new Result(Verdict.FAIL, "publishing with a wrong token is not denied (status " + sWrong
-                    + ", arrived on the phone: " + wrong + ")", out);
+        if (accepted(sAnon) || anon || accepted(sWrong) || wrong) {
+            String what = "anonymous publishing (status " + sAnon + ", arrived: " + anon + ") or publishing with a "
+                    + "wrong token (status " + sWrong + ", arrived: " + wrong + ") was accepted";
+            if (openOnPurpose) {
+                return new Result(Verdict.CHANGED, "the server was opened on purpose (variant anon_open): " + what
+                        + ". Delivery works with and without authentication; this is the state ADR-0003 accepts as a "
+                        + "fallback, and has to be stated as such if it is chosen", out);
+            }
+            return new Result(Verdict.FAIL, "the test server's access control is not effective \u2014 fix the server "
+                    + "and repeat: " + what + ", on a server that was set up to deny both. This says nothing about "
+                    + "ADR-0003 (its fallback needs delivery that works only without authentication)", out);
         }
         if (!denied(sAnon) || !denied(sWrong)) {
             return new Result(Verdict.NOT_RUN, "the denial cases are undecided: anonymous status " + sAnon
