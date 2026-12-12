@@ -25,7 +25,6 @@ final class SystemSnapshot {
         boolean interactive = pm != null && pm.isInteractive();
         ev.put("interactive", interactive);
         ev.put("idle", pm != null && pm.isDeviceIdleMode());
-        ev.put("light_idle", Build.VERSION.SDK_INT >= 33 && pm != null && pm.isLightDeviceIdleMode());
         ev.put("power_save", pm != null && pm.isPowerSaveMode());
         ev.put("charging", charging(c));
         ev.put("exempt_app", tri(pm, c.getPackageName()));
