@@ -27,7 +27,7 @@ import javax.crypto.KeyAgreement;
  * <p>Plain Java: the same code runs in the JVM unit tests (JDK provider) and on the phone (Android
  * providers). The checks are known-answer tests against vectors from a reference implementation, round
  * trips, and negative cases. The exported vectors let the server side be checked in the other direction.
- * RFC 8291 (Web Push encryption) is not part of this build; it belongs to the push receiver (G0-3).</p>
+ * RFC 8291 (Web Push encryption) is covered by the push item G0-3, not by this class.</p>
  */
 public final class CryptoHarness {
 

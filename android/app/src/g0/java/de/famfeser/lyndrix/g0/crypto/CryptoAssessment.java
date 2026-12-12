@@ -22,7 +22,7 @@ public final class CryptoAssessment {
             + "statement (JCS) formats";
     public static final String NOT_COVERED_TEXT = "server direction (the server opens the phone's blob and verifies "
             + "the phone's signature with the exported vectors) until server_round_trip is recorded";
-    public static final String RFC8291_TEXT = "RFC 8291 (Web Push encryption): not in this build (G0-3)";
+    public static final String RFC8291_TEXT = "RFC 8291 (Web Push encryption): covered by G0-3, not by this item";
 
     public final Verdict verdict;
     public final String reason;
@@ -44,13 +44,13 @@ public final class CryptoAssessment {
         if (s.startsWith("passed")) {
             return new CryptoAssessment(Verdict.PASS,
                     "all phone-side checks ok and the server direction was checked: " + serverRoundTrip.trim()
-                            + " (RFC 8291 is not in this build)");
+                            + " (RFC 8291 is covered by G0-3)");
         }
         if (s.startsWith("failed")) {
             return new CryptoAssessment(Verdict.FAIL, "the server direction failed: " + serverRoundTrip.trim());
         }
         return new CryptoAssessment(Verdict.CHANGED,
                 "partial: phone side only, all checks ok; the server direction is not checked yet "
-                        + "(feed the exported vectors to the server side and record the result); RFC 8291 is not in this build");
+                        + "(feed the exported vectors to the server side and record the result); RFC 8291 is covered by G0-3");
     }
 }

@@ -13,7 +13,7 @@ public class CryptoAssessmentTest {
         CryptoAssessment a = CryptoAssessment.evaluate(0, null);
         assertEquals(Verdict.CHANGED, a.verdict);
         assertTrue(a.reason, a.reason.contains("partial"));
-        assertTrue(a.reason, a.reason.contains("RFC 8291 is not in this build"));
+        assertTrue(a.reason, a.reason.contains("RFC 8291 is covered by G0-3"));
         assertEquals(Verdict.CHANGED, CryptoAssessment.evaluate(0, "   ").verdict);
     }
 
