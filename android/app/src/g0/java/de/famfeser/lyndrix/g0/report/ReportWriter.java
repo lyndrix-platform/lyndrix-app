@@ -56,6 +56,9 @@ public final class ReportWriter {
             item.put("id", r.id());
             item.put("title", r.title());
             item.put("result", r.verdict().jsonName());
+            if (r.decisionOnly()) {
+                item.put("decision_only", true);
+            }
             item.put("result_source", r.resultSource());
             item.put("suggested_result", r.suggested() == null ? "" : r.suggested().jsonName());
             item.put("suggested_because", r.suggestedBecause());
@@ -93,7 +96,8 @@ public final class ReportWriter {
         sb.append('\n');
         for (ItemRecord r : s.items) {
             sb.append("## ").append(r.id()).append(' ').append(r.title()).append("\n\n");
-            sb.append("Result: **").append(r.verdict().label()).append("**");
+            sb.append("Result: **").append(r.decisionOnly() ? "decision item, decided by the supervisor (no pass rule)"
+                    : r.verdict().label()).append("**");
             if (r.timestampMillis() > 0) {
                 sb.append(" (").append(iso(r.timestampMillis())).append(')');
             }

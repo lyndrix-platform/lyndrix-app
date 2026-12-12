@@ -43,7 +43,7 @@ final class Crypto7Item extends G0Item {
         return "A pass needs the server direction, which this screen cannot run: it is recorded by you after the "
                 + "exported vectors were fed to the server implementation. The info string, salt, key size, nonce, "
                 + "tag, AAD and context prefixes of the sealed box are this harness's concrete choice where the "
-                + "design is silent (listed under vector.format.*). RFC 8291 is not part of this build.";
+                + "design is silent (listed under vector.format.*). RFC 8291 is covered by G0-3.";
     }
 
     @Override

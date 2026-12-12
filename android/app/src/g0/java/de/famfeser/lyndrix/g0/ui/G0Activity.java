@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat;
 import de.famfeser.lyndrix.g0.G0Store;
 import de.famfeser.lyndrix.g0.items.G0Item;
 import de.famfeser.lyndrix.g0.items.G0Items;
+import de.famfeser.lyndrix.g0.push.PushPrefs;
 import de.famfeser.lyndrix.g0.report.ItemRecord;
 import de.famfeser.lyndrix.g0.report.ReportWriter;
 import de.famfeser.lyndrix.g0.report.Suggestions;
@@ -60,6 +61,7 @@ public class G0Activity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        PushPrefs.get(this).appOpened();
         refresh();
     }
 

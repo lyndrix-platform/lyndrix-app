@@ -32,10 +32,20 @@ public final class ItemRecord {
     private String resultSource = "";
     /** Mandatory reason when the tester's verdict differs from the suggestion. */
     private String overrideNote = "";
+    /** A decision item: the design asks for a recorded decision, there is no pass rule and no measured result. */
+    private boolean decisionOnly;
 
     public ItemRecord(String id, String title) {
         this.id = id;
         this.title = title;
+    }
+
+    public boolean decisionOnly() {
+        return decisionOnly;
+    }
+
+    public void setDecisionOnly(boolean decisionOnly) {
+        this.decisionOnly = decisionOnly;
     }
 
     public String id() {

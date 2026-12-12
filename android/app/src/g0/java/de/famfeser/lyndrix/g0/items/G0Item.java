@@ -27,6 +27,16 @@ public abstract class G0Item {
         return true;
     }
 
+    /** True when results arrive on their own (push messages), so the screen redraws now and then. */
+    public boolean autoRefresh() {
+        return false;
+    }
+
+    /** False for a decision item: the design asks for a recorded decision, not for a measured pass. */
+    public boolean hasVerdict() {
+        return true;
+    }
+
     /** What the design asks and what this screen measures. */
     public abstract String description();
 

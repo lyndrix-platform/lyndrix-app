@@ -72,6 +72,7 @@ public final class G0Store {
 
     private ItemRecord load(ItemRecord template) {
         ItemRecord r = new ItemRecord(template.id(), template.title());
+        r.setDecisionOnly(template.decisionOnly());
         if (template.verdict() == Verdict.NOT_IN_BUILD) {
             r.setVerdict(Verdict.NOT_IN_BUILD, 0);
             return r;

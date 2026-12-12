@@ -78,6 +78,9 @@ public final class Suggestions {
 
     /** Short text for lists: the verdict, plus "(overrides fail)" when it contradicts the measurement. */
     public static String describe(ItemRecord r) {
+        if (r.decisionOnly()) {
+            return "decision item, decided by the supervisor (no pass rule)";
+        }
         String label = r.verdict().label();
         if (overridesSuggestion(r)) {
             return label + (r.suggested() == null ? " (tester override, no measured suggestion)"

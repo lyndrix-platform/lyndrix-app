@@ -48,6 +48,9 @@ public interface ItemHost {
     /** Removes every measurement whose key starts with one of the prefixes (stale evidence of an earlier run). */
     void removePrefixes(String... prefixes);
 
+    /** Stores the record after the item changed it directly (for example a re-evaluation) and redraws the screen. */
+    void commit();
+
     /** Removes one measurement. */
     void remove(String key);
 

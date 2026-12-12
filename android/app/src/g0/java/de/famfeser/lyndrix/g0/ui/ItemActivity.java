@@ -25,6 +25,7 @@ import de.famfeser.lyndrix.g0.items.G0Item;
 import de.famfeser.lyndrix.g0.items.G0Items;
 import de.famfeser.lyndrix.g0.items.ItemHost;
 import de.famfeser.lyndrix.g0.items.TestAction;
+import de.famfeser.lyndrix.g0.push.PushPrefs;
 import de.famfeser.lyndrix.g0.report.ItemRecord;
 import de.famfeser.lyndrix.g0.report.Suggestions;
 import de.famfeser.lyndrix.g0.report.Verdict;
@@ -34,6 +35,7 @@ import java.util.List;
 public class ItemActivity extends AppCompatActivity implements ItemHost {
 
     public static final String EXTRA_ITEM = "item";
+    private static final long AUTO_REFRESH_MS = 3000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private G0Item item;
@@ -85,19 +87,25 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             statusView = Views.text(this, "", 13, false);
             root.addView(statusView, Views.matchWrap(this, 4));
 
-            root.addView(Views.text(this, "Result", 16, true), Views.matchWrap(this, 12));
-            resultView = Views.text(this, "", 14, false);
-            root.addView(resultView);
-            suggestionView = Views.text(this, "", 13, false);
-            root.addView(suggestionView);
-            LinearLayout choices = new LinearLayout(this);
-            choices.setOrientation(LinearLayout.HORIZONTAL);
-            choices.setGravity(Gravity.CENTER);
-            for (Verdict v : new Verdict[] {Verdict.PASS, Verdict.FAIL, Verdict.CHANGED, Verdict.NOT_RUN}) {
-                Button b = Views.button(this, v.label(), x -> chooseVerdict(v));
-                choices.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (item.hasVerdict()) {
+                root.addView(Views.text(this, "Result", 16, true), Views.matchWrap(this, 12));
+                resultView = Views.text(this, "", 14, false);
+                root.addView(resultView);
+                suggestionView = Views.text(this, "", 13, false);
+                root.addView(suggestionView);
+                LinearLayout choices = new LinearLayout(this);
+                choices.setOrientation(LinearLayout.HORIZONTAL);
+                choices.setGravity(Gravity.CENTER);
+                for (Verdict v : new Verdict[] {Verdict.PASS, Verdict.FAIL, Verdict.CHANGED, Verdict.NOT_RUN}) {
+                    Button b = Views.button(this, v.label(), x -> chooseVerdict(v));
+                    choices.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                }
+                root.addView(choices);
+            } else {
+                root.addView(Views.text(this, "Result", 16, true), Views.matchWrap(this, 12));
+                root.addView(Views.text(this, "No pass rule: this item records a decision, which the supervisor takes. "
+                        + "It has no measured result and no pass or fail.", 14, false));
             }
-            root.addView(choices);
 
             root.addView(Views.text(this, "Measurements", 16, true), Views.matchWrap(this, 12));
             measurementsView = Views.mono(this, "");
@@ -128,17 +136,32 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
         });
     }
 
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (item != null && measurementsView != null) {
+                refresh();
+                main.postDelayed(this, AUTO_REFRESH_MS);
+            }
+        }
+    };
+
     @Override
     protected void onResume() {
         super.onResume();
+        PushPrefs.get(this).appOpened(); // the screen was on: an idle phase of the push test is broken
         if (item != null && item.inBuild()) {
             refresh(); // the notification prompt may have written results while this screen was away
+            if (item.autoRefresh()) {
+                main.postDelayed(ticker, AUTO_REFRESH_MS); // push messages arrive while this screen is open
+            }
         }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        main.removeCallbacks(ticker);
         saveNotes();
     }
 
@@ -170,6 +193,17 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
     }
 
     private void refresh() {
+        if (resultView != null) {
+            refreshResult();
+        }
+        StringBuilder sb = new StringBuilder();
+        for (ItemRecord.Measurement m : record.measurements()) {
+            sb.append(m.key).append(" = ").append(m.value).append('\n');
+        }
+        measurementsView.setText(sb.length() == 0 ? "(none yet)" : sb.toString());
+    }
+
+    private void refreshResult() {
         resultView.setText("Current: " + Suggestions.describe(record));
         StringBuilder why = new StringBuilder();
         if (record.suggested() != null) {
@@ -182,11 +216,6 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             why.append("\nTester override (no measurement behind it), reason: ").append(record.overrideNote());
         }
         suggestionView.setText(why.toString());
-        StringBuilder sb = new StringBuilder();
-        for (ItemRecord.Measurement m : record.measurements()) {
-            sb.append(m.key).append(" = ").append(m.value).append('\n');
-        }
-        measurementsView.setText(sb.length() == 0 ? "(none yet)" : sb.toString());
     }
 
     // --- ItemHost --------------------------------------------------------------------------------
@@ -237,6 +266,14 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             for (String p : prefixes) {
                 record.removePrefix(p, now);
             }
+            store.save(record);
+            refresh();
+        });
+    }
+
+    @Override
+    public void commit() {
+        onMain(() -> {
             store.save(record);
             refresh();
         });
