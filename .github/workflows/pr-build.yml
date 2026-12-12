@@ -68,7 +68,7 @@ jobs:
 
       - name: Android lint
         working-directory: android
-        run: ./gradlew lintProdDebug lintDevDebug lintG0Debug --no-daemon
+        run: ./gradlew lintProdDebug lintDevDebug lintG0Debug --no-daemon --continue
 
       - name: Upload the g0 debug APK
         uses: actions/upload-artifact@v4
