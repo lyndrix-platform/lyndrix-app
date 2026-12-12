@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Exported reports live here; only this folder can be shared. -->
+    <files-path name="g0_reports" path="g0-reports/" />
+</paths>

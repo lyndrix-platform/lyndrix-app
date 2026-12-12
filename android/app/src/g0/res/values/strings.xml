@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- G0-flavor overrides; the flavor source set wins over main/ during resource merging. -->
+<resources>
+    <string name="app_name">Lyndrix G0</string>
+    <string name="title_activity_main">Lyndrix G0</string>
+</resources>

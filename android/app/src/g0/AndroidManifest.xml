@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest of the "g0" flavor only (merged over src/main). It replaces the WebView launcher with the
+  native test screen and declares exactly the permissions the G0 tests need; prod and dev never see
+  any of this.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- G0-12: on-device speech recognition (microphone), network state to label runs online/offline. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- G0-13: notification with an action that opens the confirmation prompt; BiometricPrompt. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!--
+      G0-5: the design declares RECORD_AUDIO and MODIFY_AUDIO_SETTINGS for the voice capability; the page test runs with
+      exactly that set. MODIFY_AUDIO_SETTINGS is a normal (install-time) permission. RECORD_AUDIO was added for G0-12 and is
+      also used by G0-5 and the locked-voice screen of G0-14. The assistant components of G0-4/G0-14 need no permission of
+      the app (their BIND_VOICE_INTERACTION is held by the system).
+    -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Package visibility (API 30+): list speech recognizers and text-to-speech engines. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <!--
+      G0-1/3/9 talk to a push server: the shell's INTERNET permission is kept in this flavor only (prod and dev
+      are untouched). Plain HTTP to a private address of a throwaway test server is allowed by the network
+      security config below, for this flavor only. CI checks the merged manifest against the expected set.
+    -->
+
+    <!--
+      Auto Backup is switched ON in this flavor, unlike the other test builds: G0-8 tests that the backup rules
+      keep the test credential out of a backup. The rules (data extraction rules and the older full backup
+      content) include a canary and exclude the credential folder; the backup agent only logs what the system does.
+    -->
+    <application
+        android:allowBackup="true"
+        android:fullBackupOnly="true"
+        android:backupAgent=".g0.backup.G0BackupAgent"
+        android:dataExtractionRules="@xml/g0_data_extraction_rules"
+        android:fullBackupContent="@xml/g0_backup_content"
+        android:networkSecurityConfig="@xml/g0_network_security_config">
+
+        <!-- The harness has no WebView and no server: drop the shell launcher. -->
+        <activity android:name=".MainActivity" tools:node="remove" />
+
+        <activity
+            android:name=".g0.ui.G0Activity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".g0.ui.ItemActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme" />
+
+        <!-- Notification action target, variant A: an ordinary activity (no flag for the lock screen). -->
+        <activity
+            android:name=".g0.items.PresencePromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/G0Theme" />
+
+        <!-- Variant B: the same screen, allowed to show over the keyguard and to turn the screen on. -->
+        <activity
+            android:name=".g0.items.PresencePromptLockedActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/G0Theme" />
+
+        <!-- G0-5: hosts the test page from the remote origin in a WebView (no bridge to the app). -->
+        <activity
+            android:name=".g0.mic.MicTestActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme" />
+
+        <!--
+          G0-4 / G0-14: the assistant components of the design's target variant. All five ship DISABLED; the harness enables
+          them at run time (G0-4 button A) and switches them off again (restore). Nothing here selects the app as assistant.
+        -->
+        <service
+            android:name=".g0.assist.AssistVoiceService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/g0_voice_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <!-- G0-4d: the same service with an XML that has no recognitionService. -->
+        <service
+            android:name=".g0.assist.AssistVoiceNoRecogService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/g0_voice_interaction_norecog" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".g0.assist.AssistSessionService"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- The minimal recognition-service stub; it recognises nothing. -->
+        <service
+            android:name=".g0.assist.AssistRecognitionService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
+        <!--
+          The ASSIST activity: the native assist entry. showWhenLocked lets it appear over the keyguard (it shows only
+          the native unlock or locked-voice screen, never a WebView; the lock screen itself is never touched).
+        -->
+        <activity
+            android:name=".g0.assist.AssistEntryActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/G0Theme">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".g0.items.PresenceNotificationReceiver"
+            android:exported="false" />
+
+        <!--
+          UnifiedPush messages from the distributor app. Exported on purpose: the distributor is another app.
+          The library's own receiver is replaced by this one (a documented hook) so the raw bytes can be seen.
+        -->
+        <receiver
+            android:name=".g0.push.G0PushReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name=".g0.ui.G0FileProvider"
+            android:authorities="${applicationId}.g0share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/g0_share_paths" />
+        </provider>
+    </application>
+</manifest>

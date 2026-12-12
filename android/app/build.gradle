@@ -1,5 +1,23 @@
 apply plugin: 'com.android.application'
 
+// G0-10 records what this build is made of. Versions of the Capacitor packages come from the installed npm
+// packages; anything that cannot be read is written as "unknown" instead of failing the build.
+def npmVersion = { String pkg ->
+    try {
+        def f = new File(rootProject.projectDir, "../node_modules/@capacitor/${pkg}/package.json")
+        return f.exists() ? new groovy.json.JsonSlurper().parseText(f.text).version.toString() : "unknown"
+    } catch (Exception e) {
+        return "unknown"
+    }
+}
+def agpVersion = { ->
+    try {
+        return com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION
+    } catch (Throwable e) {
+        return "unknown"
+    }
+}
+
 // Version + signing are driven by the environment so CI can inject them from the git tag/secrets.
 // Local debug builds work without any of these set (release builds are simply left unsigned).
 def appVersionName = System.getenv("APP_VERSION_NAME") ?: "0.1.0"
@@ -34,6 +52,17 @@ android {
     }
 
     signingConfigs {
+        // TEST ONLY. Fixed, public key for the g0 device-test flavor, so that a newer g0 build installs over
+        // an older one and keeps its stored results and keystore key (a debug key generated per CI run would
+        // force an uninstall, which deletes both). The passwords are public on purpose; this key signs
+        // nothing but the g0 test harness and is never used for prod or dev. See src/g0/TEST-KEYSTORE.txt.
+        g0test {
+            storeFile file("src/g0/g0-test-only.keystore")
+            storeType "pkcs12"
+            storePassword "g0-test-only"
+            keyAlias "g0test"
+            keyPassword "g0-test-only"
+        }
         release {
             if (hasReleaseSigning) {
                 storeFile file(keystorePath)
@@ -60,6 +89,35 @@ android {
             versionNameSuffix "-dev"
             buildConfigField "String", "DEFAULT_SERVER_URL", '"https://ui.dev.int.fam-feser.de"'
         }
+        // Real-device test harness (design item group "G0"). Starts a native test screen instead of the
+        // WebView shell and needs no server. Its code and manifest live only in src/g0/, so prod and dev
+        // are unaffected. The placeholder origin is never contacted (the harness has no WebView).
+        g0 {
+            dimension "environment"
+            applicationIdSuffix ".g0"
+            versionNameSuffix "-g0"
+            buildConfigField "String", "DEFAULT_SERVER_URL", '"https://g0.invalid"'
+            // Identifies the exact build in exported reports. CI passes the head commit of the tested branch in
+            // G0_COMMIT (GITHUB_SHA of a pull_request run is a merge commit, not the branch head); "local" otherwise.
+            // Versions for the framework decision item (G0-10); "key=value;key=value".
+            buildConfigField "String", "G0_FRAMEWORK", '"' + [
+                    "capacitor_android=" + npmVersion("android"),
+                    "capacitor_core=" + npmVersion("core"),
+                    "capacitor_cli=" + npmVersion("cli"),
+                    "android_gradle_plugin=" + agpVersion(),
+                    "gradle=" + gradle.gradleVersion,
+                    "compile_sdk=" + rootProject.ext.compileSdkVersion,
+                    "target_sdk=" + rootProject.ext.targetSdkVersion,
+                    "min_sdk=" + rootProject.ext.minSdkVersion,
+                    "unifiedpush_connector=" + rootProject.ext.unifiedPushConnectorVersion
+            ].join(";") + '"'
+            buildConfigField "String", "G0_COMMIT", '"' + (System.getenv("G0_COMMIT") ?: System.getenv("GITHUB_SHA") ?: "local") + '"'
+        }
+    }
+
+    // Lint gates new problems; the one known finding in the shared theme is recorded in the baseline.
+    lint {
+        baseline = file("lint-baseline.xml")
     }
 
     buildTypes {
@@ -69,6 +127,16 @@ android {
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
+        }
+    }
+}
+
+// The debug build type brings its own (per-machine) debug signing config, which wins over a flavor's. Set the
+// fixed test key on the g0 variants explicitly; prod and dev are not touched.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.flavorName == "g0") {
+            variant.signingConfig.setConfig(android.signingConfigs.g0test)
         }
     }
 }
@@ -86,6 +154,10 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation project(':capacitor-android')
+    // BiometricPrompt with a CryptoObject for the G0 harness; only the g0 flavor gets it.
+    g0Implementation "androidx.biometric:biometric:1.1.0"
+    // UnifiedPush connector 3.x (ADR-0003) for the push tests G0-1, G0-3 and G0-9; only the g0 flavor gets it.
+    g0Implementation "org.unifiedpush.android:connector:$unifiedPushConnectorVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

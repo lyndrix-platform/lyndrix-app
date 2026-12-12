@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  G0-4d: the same voice-interaction XML WITHOUT the recognitionService attribute, to see whether the platform lists
+  the app without it (the design's AOSP fact says it does not).
+-->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="de.famfeser.lyndrix.g0.assist.AssistSessionService"
+    android:supportsAssist="true" />

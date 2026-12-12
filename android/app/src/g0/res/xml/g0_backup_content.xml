@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- G0-8: Auto Backup rules of Android 11 and older; same intent as g0_data_extraction_rules.xml. -->
+<full-backup-content>
+    <include domain="file" path="g0_backup_test" />
+    <exclude domain="file" path="g0_backup_test/credentials" />
+</full-backup-content>

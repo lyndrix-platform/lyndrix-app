@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  g0 flavor only. The push tests talk to a throwaway ntfy server that the supervisor starts on a development
+  host, usually reachable by a private address over plain HTTP. Cleartext is therefore permitted for every
+  host in this test build; nothing here ships in prod or dev (they have no network security config of their own).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

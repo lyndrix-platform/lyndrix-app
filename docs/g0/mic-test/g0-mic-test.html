@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; media-src blob:; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Lyndrix G0-5 microphone test page</title>
+<style>
+body { font-family: sans-serif; margin: 12px; }
+button { font-size: 16px; margin: 4px 4px 4px 0; padding: 8px 12px; }
+#meter { height: 18px; background: #ddd; margin: 8px 0; }
+#bar { height: 18px; width: 0; background: #2a7; }
+pre { font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h3>G0-5 microphone test</h3>
+<p><b>Privacy.</b> This page analyses the microphone audio on this phone only: it counts samples and shows a level. It
+records nothing, stores nothing and sends nothing anywhere; it contains no network code and the browser policy of this
+page forbids any connection. The only thing that leaves the page is the short result text the app asks for, and that
+text holds numbers only, no audio.</p>
+<div>
+<button id="b-start" onclick="startMic()">Start microphone</button>
+<button id="b-stop" onclick="stopMic('user')">Stop</button>
+</div>
+<div id="meter"><div id="bar"></div></div>
+<div>
+<button onclick="playTone()">Play tone (WebAudio)</button>
+<button onclick="playSound()">Play sound (audio element)</button>
+<button onclick="tryVideo()">Try camera (must be refused)</button>
+</div>
+<pre id="log"></pre>
+<script>
+"use strict";
+var AC = window.AudioContext || window.webkitAudioContext;
+var R = {
+  page: "g0-mic-1",
+  secure: window.isSecureContext ? 1 : 0,
+  md: (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ? 1 : 0,
+  worklet_api: (AC && window.AudioWorkletNode && AC.prototype && ("audioWorklet" in AC.prototype)) ? 1 : 0,
+  cap: "none", cap_n: 0, sr: 0, mode: "none", samples: 0, blocks: 0, nz_blocks: 0, peak_milli: 0,
+  cap_start: 0, cap_end: 0, stop: "none", ctx: "none", b0: 0, buckets: {},
+  tone: "none", tone_start: 0, tone_end: 0, aud: "none", aud_start: 0, aud_end: 0, vid: "none"
+};
+var ac = null, stream = null, node = null, anchorAudio = 0, autoTimer = null;
+
+var WORKLET =
+  "class M extends AudioWorkletProcessor {" +
+  " constructor() { super(); this.n = 0; this.b = 0; this.nz = 0; this.pk = 0; this.t = 0; }" +
+  " process(inputs) {" +
+  "  var ch = inputs[0] && inputs[0][0];" +
+  "  if (ch) {" +
+  "   var p = 0, z = false;" +
+  "   for (var i = 0; i < ch.length; i++) { var a = Math.abs(ch[i]); if (a > p) { p = a; } if (a > 0) { z = true; } }" +
+  "   this.n += ch.length; this.b++; if (z) { this.nz++; } if (p > this.pk) { this.pk = p; } this.t++;" +
+  "   if (this.t >= 32) {" +
+  "    this.port.postMessage({ n: this.n, b: this.b, nz: this.nz, pk: this.pk, at: currentTime });" +
+  "    this.n = 0; this.b = 0; this.nz = 0; this.pk = 0; this.t = 0;" +
+  "   }" +
+  "  }" +
+  "  return true;" +
+  " }" +
+  "}" +
+  "registerProcessor('g0-meter', M);";
+
+function safe(name) { return String(name || "unknown").replace(/[^A-Za-z0-9]/g, "").slice(0, 40) || "unknown"; }
+
+function onBlocks(d) {
+  R.samples += d.n; R.blocks += d.b; R.nz_blocks += d.nz;
+  var pk = Math.round(d.pk * 1000);
+  if (pk > R.peak_milli) { R.peak_milli = pk; }
+  // Buckets follow the audio clock, not this page's timers, so they stay right even if the page itself was paused.
+  var idx = Math.max(0, Math.floor(d.at - anchorAudio));
+  R.buckets[idx] = (R.buckets[idx] || 0) + d.b;
+  document.getElementById("bar").style.width = Math.min(100, Math.round(d.pk * 300)) + "%";
+  show();
+}
+
+async function startMic() {
+  if (!R.md) { R.cap = "err_NoMediaDevices"; show(); return; }
+  if (stream) { return; }
+  R.cap_n++;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    R.cap = "err_" + safe(e && e.name); stream = null; show(); return;
+  }
+  R.cap = "ok"; R.samples = 0; R.blocks = 0; R.nz_blocks = 0; R.peak_milli = 0; R.buckets = {}; R.stop = "running";
+  R.mode = "none";
+  ac = new AC();
+  R.sr = ac.sampleRate;
+  var track = stream.getAudioTracks()[0];
+  if (track) { track.onended = function () { if (stream) { stopMic("ended"); } }; }
+  var src = ac.createMediaStreamSource(stream);
+  var sink = ac.createGain();
+  sink.gain.value = 0; // silent: the meter nodes only need a path to the output to be run
+  sink.connect(ac.destination);
+  anchorAudio = ac.currentTime;
+  R.b0 = Date.now(); R.cap_start = R.b0;
+  if (R.worklet_api) {
+    try {
+      await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+      node = new AudioWorkletNode(ac, "g0-meter");
+      node.port.onmessage = function (m) { onBlocks(m.data); };
+      src.connect(node); node.connect(sink); R.mode = "worklet";
+    } catch (e) { node = null; }
+  }
+  if (!node) {
+    node = ac.createScriptProcessor(2048, 1, 1);
+    node.onaudioprocess = function (ev) {
+      var d = ev.inputBuffer.getChannelData(0), p = 0, z = false;
+      for (var i = 0; i < d.length; i++) { var a = Math.abs(d[i]); if (a > p) { p = a; } if (a > 0) { z = true; } }
+      onBlocks({ n: d.length, b: Math.ceil(d.length / 128), nz: z ? Math.ceil(d.length / 128) : 0, pk: p, at: ac.currentTime });
+    };
+    src.connect(node); node.connect(sink); R.mode = "script";
+  }
+  autoTimer = setTimeout(function () { stopMic("auto"); }, 45000);
+  show();
+}
+
+function stopMic(reason) {
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+  if (!stream) { return; }
+  R.cap_end = Date.now(); R.stop = reason;
+  var s = stream; stream = null;
+  s.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
+  if (ac) { R.ctx = ac.state; ac.close(); ac = null; }
+  node = null;
+  show();
+}
+
+async function playTone() {
+  R.tone = "playing"; show();
+  try {
+    var c = new AC();
+    await c.resume();
+    if (c.state !== "running") { R.tone = "err_NotRunning"; show(); return; }
+    var o = c.createOscillator(), g = c.createGain();
+    g.gain.value = 0.15; o.frequency.value = 440; o.connect(g); g.connect(c.destination);
+    R.tone_start = Date.now();
+    o.onended = function () { R.tone = "ok"; R.tone_end = Date.now(); c.close(); show(); };
+    o.start(); o.stop(c.currentTime + 2);
+  } catch (e) { R.tone = "err_" + safe(e && e.name); show(); }
+}
+
+function wavUrl() {
+  var rate = 22050, n = rate, bytes = 44 + n * 2, buf = new ArrayBuffer(bytes), v = new DataView(buf);
+  function str(o, s) { for (var i = 0; i < s.length; i++) { v.setUint8(o + i, s.charCodeAt(i)); } }
+  str(0, "RIFF"); v.setUint32(4, bytes - 8, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+  for (var i = 0; i < n; i++) { v.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 660 * i / rate) * 0.2 * 32767), true); }
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+function playSound() {
+  R.aud = "playing"; show();
+  try {
+    var a = new Audio(wavUrl());
+    a.onended = function () { R.aud = "ok"; R.aud_end = Date.now(); show(); };
+    a.onerror = function () { R.aud = "err_MediaError"; show(); };
+    R.aud_start = Date.now();
+    var p = a.play();
+    if (p && p.catch) { p.catch(function (e) { R.aud = "err_" + safe(e && e.name); show(); }); }
+  } catch (e) { R.aud = "err_" + safe(e && e.name); show(); }
+}
+
+async function tryVideo() {
+  if (!R.md) { R.vid = "err_NoMediaDevices"; show(); return; }
+  try {
+    var s = await navigator.mediaDevices.getUserMedia({ video: true });
+    s.getTracks().forEach(function (t) { t.stop(); });
+    R.vid = "granted";
+  } catch (e) { R.vid = "refused_" + safe(e && e.name); }
+  show();
+}
+
+function report() {
+  var b = [];
+  Object.keys(R.buckets).forEach(function (k) { b.push(k + ":" + R.buckets[k]); });
+  var parts = [];
+  Object.keys(R).forEach(function (k) {
+    if (k === "buckets") { parts.push("buckets=" + b.join(",")); } else { parts.push(k + "=" + R[k]); }
+  });
+  return parts.join(";");
+}
+
+function g0Report() { return report(); }
+
+function show() {
+  document.getElementById("log").textContent = report().split(";").join("\n");
+}
+show();
+</script>
+</body>
+</html>

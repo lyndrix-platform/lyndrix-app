@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  G0-8: Android 12 and later. The test credential folder is excluded from cloud backup and from device transfer;
+  the canary file next to it is kept, so a restore can be recognised (credential absent AND canary present means
+  the rules worked; both absent would prove nothing). The control file stays in on purpose: encrypted with the
+  keystore key, it must be useless after a restore. Everything else of the app is excluded too: nothing the
+  harness stores (results, attestation chain, subscription keys) belongs in a backup.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="g0_backup_test" />
+        <exclude domain="file" path="g0_backup_test/credentials" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="g0_backup_test" />
+        <exclude domain="file" path="g0_backup_test/credentials" />
+    </device-transfer>
+</data-extraction-rules>

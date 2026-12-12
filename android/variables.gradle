@@ -13,4 +13,6 @@ ext {
     androidxJunitVersion = '1.2.1'
     androidxEspressoCoreVersion = '3.6.1'
     cordovaAndroidVersion = '10.1.1'
+    // UnifiedPush connector of the g0 push tests (ADR-0003 names connector 3.x).
+    unifiedPushConnectorVersion = '3.3.6'
 }
