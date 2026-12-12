@@ -1,6 +1,7 @@
 package de.famfeser.lyndrix.g0.speech;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import de.famfeser.lyndrix.g0.report.Verdict;
 import java.util.HashMap;
@@ -61,20 +62,113 @@ public class SpeechTest {
                 SpeechAssessment.STT_GERMAN_INSTALLED, "false", SpeechAssessment.STT_GERMAN_SUPPORTED, "false")).stt);
     }
 
-    @Test
-    public void goodOfflineRecognitionAndVoicePass() {
-        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m(
-                SpeechAssessment.STT_CREATED, "true", SpeechAssessment.STT_GERMAN_INSTALLED, "true",
-                SpeechAssessment.STT_OFFLINE_BEST_WER, "0.1",
-                SpeechAssessment.TTS_OFFLINE_VOICES, "2", SpeechAssessment.TTS_OFFLINE_SPOKE, "true"));
-        assertEquals(Verdict.PASS, a.overall);
+    /** Adds one finished recognition run. */
+    private static void run(Map<String, String> m, int n, boolean offlineStart, boolean offlineEnd, String wer, String latency,
+                            boolean error) {
+        String p = "stt.run" + n + ".";
+        m.put(p + "offline_at_start", String.valueOf(offlineStart));
+        m.put(p + "offline_at_end", String.valueOf(offlineEnd));
+        if (error) {
+            m.put(p + "error", "ERROR_NO_MATCH (7)");
+            return;
+        }
+        m.put(p + "final_text", "wie wird das wetter morgen in berlin");
+        m.put(p + "word_error_rate", wer);
+        m.put(p + "end_of_speech_to_final_ms", latency);
+    }
+
+    private static Map<String, String> ready() {
+        return m(SpeechAssessment.STT_CREATED, "true", SpeechAssessment.STT_GERMAN_INSTALLED, "true",
+                SpeechAssessment.TTS_OFFLINE_VOICES, "2", SpeechAssessment.TTS_OFFLINE_SPOKE, "true");
+    }
+
+    private static void offlineRuns(Map<String, String> m, int count) {
+        for (int i = 1; i <= count; i++) {
+            run(m, i, true, true, "0.100", String.valueOf(300 + i * 10), false);
+        }
     }
 
     @Test
-    public void poorQualityIsChangedAndNoOfflineVoiceFails() {
-        assertEquals(Verdict.CHANGED, SpeechAssessment.evaluate(m(SpeechAssessment.STT_OFFLINE_BEST_WER, "0.5")).stt);
+    public void fiveOfflineRunsPassAndReportMedianAndWorstLatency() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 5);
+        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
+        assertEquals(Verdict.PASS, a.overall);
+        SpeechAssessment.SttStats s = SpeechAssessment.stats(m);
+        assertEquals(5, s.offlineRuns);
+        assertEquals(330.0, s.medianLatencyMs(), 1e-9);
+        assertEquals(350.0, s.worstLatencyMs(), 1e-9);
+        assertTrue(a.reasons.toString(), a.reasons.toString().contains("no threshold in the design"));
+    }
+
+    @Test
+    public void fewerThanFiveOfflineRunsIsNotRun() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 4);
+        assertEquals(Verdict.NOT_RUN, SpeechAssessment.evaluate(m).stt);
+    }
+
+    @Test
+    public void onlineAndMixedRunsDoNotCount() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 4);
+        run(m, 5, false, false, "0.0", "100", false);
+        run(m, 6, true, false, "0.0", "100", false); // connection came back during the run
+        assertEquals(Verdict.NOT_RUN, SpeechAssessment.evaluate(m).stt);
+        SpeechAssessment.SttStats s = SpeechAssessment.stats(m);
+        assertEquals(1, s.onlineRuns);
+        assertEquals(1, s.mixedRuns);
+        assertEquals(4, s.offlineRuns);
+    }
+
+    @Test
+    public void everyOfflineRunCountsNotTheBestOne() {
+        Map<String, String> m = ready();
+        offlineRuns(m, 4);
+        run(m, 5, true, true, "0.9", "900", true); // a failed run among good ones
+        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
+        assertEquals(Verdict.CHANGED, a.stt);
+        assertTrue(a.reasons.toString(), a.reasons.toString().contains("all runs count"));
+    }
+
+    @Test
+    public void wordErrorRateIsReportedNotACriterion() {
+        Map<String, String> m = ready();
+        for (int i = 1; i <= 5; i++) {
+            run(m, i, true, true, "0.800", "400", false);
+        }
+        SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
+        assertEquals(Verdict.PASS, a.overall);
+        assertEquals(0.8, SpeechAssessment.stats(m).medianWer(), 1e-9);
+        assertTrue(SpeechAssessment.stats(m).toMeasurements().get("stt.summary.offline_wer_median_all_runs").contains("not a pass criterion"));
+    }
+
+    @Test
+    public void missingLatencyCannotPass() {
+        Map<String, String> m = ready();
+        for (int i = 1; i <= 5; i++) {
+            run(m, i, true, true, "0.1", "n/a (no onEndOfSpeech)", false);
+        }
+        assertEquals(Verdict.CHANGED, SpeechAssessment.evaluate(m).stt);
+    }
+
+    @Test
+    public void medianOfAnEvenCountIsTheMeanOfTheMiddleTwo() {
+        Map<String, String> m = ready();
+        run(m, 1, true, true, "0", "100", false);
+        run(m, 2, true, true, "0", "200", false);
+        run(m, 3, true, true, "0", "300", false);
+        run(m, 4, true, true, "0", "1000", false);
+        assertEquals(250.0, SpeechAssessment.stats(m).medianLatencyMs(), 1e-9);
+        assertEquals(1000.0, SpeechAssessment.stats(m).worstLatencyMs(), 1e-9);
+    }
+
+    @Test
+    public void noOfflineVoiceFails() {
         assertEquals(Verdict.FAIL, SpeechAssessment.evaluate(m(SpeechAssessment.TTS_OFFLINE_VOICES, "0")).tts);
-        assertEquals(Verdict.FAIL, SpeechAssessment.evaluate(m(SpeechAssessment.TTS_OFFLINE_VOICES, "0",
-                SpeechAssessment.STT_OFFLINE_BEST_WER, "0.1")).overall);
+        Map<String, String> m = ready();
+        offlineRuns(m, 5);
+        m.put(SpeechAssessment.TTS_OFFLINE_VOICES, "0");
+        assertEquals(Verdict.FAIL, SpeechAssessment.evaluate(m).overall);
     }
 }

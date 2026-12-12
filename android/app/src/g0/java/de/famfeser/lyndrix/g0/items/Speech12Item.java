@@ -58,27 +58,36 @@ final class Speech12Item extends G0Item {
         return "Design: on-device recognition and synthesis in German: availability of an on-device recognizer "
                 + "and of offline voices, model download, quality, latency, offline behaviour, audio focus. "
                 + "Target: usable quality, latency within the voice budget, works offline.\n\n"
-                + "Measured here: whether an on-device recognizer exists and can be created; which languages it "
-                + "has installed or could download (German included); per recognition run: partial results, time "
-                + "from end of speech to final text, error code, word error rate against the sentence \""
-                + REFERENCE_SENTENCE + "\", and whether the phone was online or offline at that moment (read "
-                + "from the system, not from your word). For synthesis: engines, German voices and whether each "
-                + "needs a connection, time to first audio, audio focus result.";
+                + "Pass for recognition needs at least " + SpeechAssessment.MIN_OFFLINE_RUNS + " German runs with the "
+                + "phone offline (the network state is read at the start and at the end of every run; a run in "
+                + "which the connection came back does not count), each with a final text. All offline runs are "
+                + "used, not the best one. The report gives the median and the worst time from end of speech to "
+                + "final text. The design sets no number for this latency on the phone, so the criterion is "
+                + "reported as \"" + SpeechAssessment.LATENCY_CRITERION + "\". The word error rate against \""
+                + REFERENCE_SENTENCE + "\" is reported, not a pass criterion.\n\n"
+                + "Also measured: whether an on-device recognizer exists and can be created, which languages it "
+                + "has installed or could download (German included), partial results, error codes. For "
+                + "synthesis: engines, German voices and whether each needs a connection, time to first audio, "
+                + "audio focus result.";
     }
 
     @Override
     public String steps() {
-        return "1. Tap \"Inspect\" (no microphone needed). Read the languages and voices.\n"
-                + "2. If German is not installed, tap \"Request German model download\" on Wi-Fi, wait a few "
-                + "minutes, then tap \"Inspect\" again.\n"
-                + "3. Online: tap \"Recognise\", allow the microphone, say the reference sentence at normal "
-                + "volume. Repeat two or three times.\n"
-                + "4. Switch on flight mode (Wi-Fi and mobile data off) and repeat step 3 and step 5. The report "
-                + "labels each run online or offline from what the system reports.\n"
-                + "5. Tap \"Speak with the best offline German voice\" and \"Speak with the default voice\". "
-                + "Optional audio focus check: start music in another app first and note in the notes whether it "
-                + "paused or got quieter.\n"
-                + "6. Set the result. In the notes: how good the recognition and the voice sounded, anything odd.";
+        return "1. Tap button 1 \"Inspect\" (no microphone needed). Read the languages and voices.\n"
+                + "2. If German is not installed, tap button 2 \"Request German model download\" on Wi-Fi, wait "
+                + "a few minutes, then tap button 1 again.\n"
+                + "3. Online (optional comparison): tap button 3 \"Recognise German\", allow the microphone, read "
+                + "the reference sentence at normal volume. Do it twice.\n"
+                + "4. Switch on flight mode (Wi-Fi and mobile data off) and stay in it. Tap button 3 and read the "
+                + "sentence, five times or more. Wait until each run says finished before the next. Keep the "
+                + "phone offline until the last run has finished.\n"
+                + "5. Still offline: tap button 4 \"Speak with the best offline German voice\" and button 5 "
+                + "\"Speak with the default voice\". For the audio focus check start music in another app first "
+                + "and note whether it paused or got quieter.\n"
+                + "6. Switch flight mode off. Set the result. In the notes: how good the recognition and the "
+                + "voice sounded, anything odd.\n\n"
+                + "A run in which you stayed silent or the recognizer failed counts as a failed offline run. To "
+                + "start over use \"Clear measurements of this item\".";
     }
 
     @Override
@@ -86,7 +95,12 @@ final class Speech12Item extends G0Item {
         return "A pass offline shows that recognition and synthesis worked without a connection on this phone; "
                 + "it cannot show that audio never left the phone in the online runs. Word error rate of one "
                 + "short sentence is a coarse quality number, not a benchmark, and voice quality is judged by "
-                + "ear in the notes. One phone, one language pack, one speaker.";
+                + "ear in the notes. One phone, one language pack, one speaker. The design gives no latency "
+                + "budget for on-device speech, so latency is reported, not judged. On API 31 and 32 whether "
+                + "German is installed cannot be queried; the first offline run shows it. The speak-to-playback "
+                + "time uses onStart, which many engines fire at the start of synthesis rather than at the first "
+                + "audible sound, and the first audio chunk callback is often not delivered (shown as n/a); the "
+                + "synthesis latency numbers are indicative only.";
     }
 
     @Override
@@ -294,6 +308,7 @@ final class Speech12Item extends G0Item {
         String p = "stt.run" + run + ".";
         NetworkState net = NetworkState.read(ctx);
         host.put(p + "network_at_start", net.description);
+        host.put(p + "offline_at_start", String.valueOf(net.offline));
         destroyRecognizer();
         try {
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx);
@@ -302,7 +317,7 @@ final class Speech12Item extends G0Item {
             return;
         }
         host.status("run " + run + ": speak now: \"" + REFERENCE_SENTENCE + "\"");
-        RunListener listener = new RunListener(host, p, net.offline);
+        RunListener listener = new RunListener(host, p);
         recognizer.setRecognitionListener(listener);
         listener.startedAt = SystemClock.elapsedRealtime();
         recognizer.startListening(baseIntent(ctx));
@@ -330,7 +345,6 @@ final class Speech12Item extends G0Item {
     private final class RunListener extends SilentListener {
         private final ItemHost host;
         private final String prefix;
-        private final boolean offline;
         long startedAt;
         private long readyAt = -1;
         private long beginAt = -1;
@@ -341,10 +355,9 @@ final class Speech12Item extends G0Item {
         private String lastPartial = "";
         private boolean finished;
 
-        RunListener(ItemHost host, String prefix, boolean offline) {
+        RunListener(ItemHost host, String prefix) {
             this.host = host;
             this.prefix = prefix;
-            this.offline = offline;
         }
 
         @Override
@@ -394,7 +407,6 @@ final class Speech12Item extends G0Item {
             }
             writeTimings(now);
             host.put(prefix + "result", "final text received");
-            keepBest(wer);
             finish();
         }
 
@@ -433,20 +445,11 @@ final class Speech12Item extends G0Item {
             return v < 0 || startedAt <= 0 ? "n/a" : String.valueOf(v);
         }
 
-        private void keepBest(double wer) {
-            String key = offline ? "stt.offline.best_wer" : "stt.online.best_wer";
-            String old = null;
-            for (ItemRecord.Measurement m : host.record().measurements()) {
-                if (m.key.equals(key)) {
-                    old = m.value;
-                }
-            }
-            if (old == null || wer < Double.parseDouble(old)) {
-                host.put(key, String.format(Locale.ROOT, "%.3f", wer));
-            }
-        }
-
         private void finish() {
+            // The network state is read again at the end: a run during which the connection came back is not offline.
+            NetworkState end = NetworkState.read(host.activity());
+            host.put(prefix + "network_at_end", end.description);
+            host.put(prefix + "offline_at_end", String.valueOf(end.offline));
             destroyRecognizer();
             host.status("recognition run finished");
             evaluate(host);
@@ -613,7 +616,9 @@ final class Speech12Item extends G0Item {
                 host.put(p + "speak_to_playback_start_ms", delta(t[3], t[0]));
                 host.put(p + "speak_to_done_ms", delta(t[4], t[0]));
                 host.put(p + "focus_events_during_speech", focusEvents.length() == 0 ? "none" : focusEvents.toString().trim());
-                if (offlineProof && !failed[0]) {
+                NetworkState end = NetworkState.read(ctx);
+                host.put(p + "network_at_end", end.description);
+                if (offlineProof && end.offline && !failed[0]) {
                     host.put(SpeechAssessment.TTS_OFFLINE_SPOKE, "true");
                 }
                 finishSpeech(host, am, focusRequest);
@@ -685,6 +690,9 @@ final class Speech12Item extends G0Item {
         Map<String, String> m = new HashMap<>();
         for (ItemRecord.Measurement x : host.record().measurements()) {
             m.put(x.key, x.value);
+        }
+        for (Map.Entry<String, String> e : SpeechAssessment.stats(m).toMeasurements().entrySet()) {
+            host.put(e.getKey(), e.getValue());
         }
         SpeechAssessment.Assessment a = SpeechAssessment.evaluate(m);
         host.suggest(a.overall, "STT " + a.stt.label() + ", TTS " + a.tts.label() + ": " + a.reasons);
