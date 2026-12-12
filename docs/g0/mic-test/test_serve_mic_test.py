@@ -43,7 +43,7 @@ class FingerprintTest(unittest.TestCase):
 
     def test_text_without_a_certificate_is_refused(self):
         with self.assertRaises(ValueError):
-            srv.fingerprint_of_pem("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n")
+            srv.fingerprint_of_pem("some other text, no certificate in it\n")
 
 
 class ServerTest(unittest.TestCase):
