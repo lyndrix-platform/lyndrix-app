@@ -36,6 +36,25 @@ public abstract class G0Item {
     /** What a pass on this screen does not show. */
     public abstract String limits();
 
+    /** Test body of a button; a plain interface because java.util.function needs API 24. */
+    protected interface Body {
+        void run(ItemHost host);
+    }
+
+    protected static TestAction action(String label, Body body) {
+        return new TestAction() {
+            @Override
+            public String label() {
+                return label;
+            }
+
+            @Override
+            public void run(ItemHost host) {
+                body.run(host);
+            }
+        };
+    }
+
     public List<TestAction> actions() {
         return Collections.emptyList();
     }

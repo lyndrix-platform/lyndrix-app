@@ -79,30 +79,16 @@ final class Presence13Item extends G0Item {
     @Override
     public List<TestAction> actions() {
         return Arrays.asList(
-                act("1a. Inspect lock screen and authenticators", host -> host.putAll(PresenceKey.environment(host.activity()))),
-                act("1b. Generate key (per-use auth, StrongBox if offered, attestation)", this::generate),
-                act("2a. Sign with the prompt (CryptoObject)", this::signWithPrompt),
-                act("2b. Sign without authentication (must fail)", this::signWithoutAuth),
-                act("3. Record attestation chain", this::attestation),
-                act("4a. Notification A now", h -> notifyNow(h, "A")),
-                act("4b. Notification B now", h -> notifyNow(h, "B")),
-                act("5a. Notification A in 20 s (lock the phone now)", h -> notifyLater(h, "A")),
-                act("5b. Notification B in 20 s (lock the phone now)", h -> notifyLater(h, "B")),
-                act("6/7. Check the key (after a new fingerprint or lock removal)", this::checkKey));
-    }
-
-    private static TestAction act(String label, java.util.function.Consumer<ItemHost> body) {
-        return new TestAction() {
-            @Override
-            public String label() {
-                return label;
-            }
-
-            @Override
-            public void run(ItemHost host) {
-                body.accept(host);
-            }
-        };
+                action("1a. Inspect lock screen and authenticators", host -> host.putAll(PresenceKey.environment(host.activity()))),
+                action("1b. Generate key (per-use auth, StrongBox if offered, attestation)", this::generate),
+                action("2a. Sign with the prompt (CryptoObject)", this::signWithPrompt),
+                action("2b. Sign without authentication (must fail)", this::signWithoutAuth),
+                action("3. Record attestation chain", this::attestation),
+                action("4a. Notification A now", h -> notifyNow(h, "A")),
+                action("4b. Notification B now", h -> notifyNow(h, "B")),
+                action("5a. Notification A in 20 s (lock the phone now)", h -> notifyLater(h, "A")),
+                action("5b. Notification B in 20 s (lock the phone now)", h -> notifyLater(h, "B")),
+                action("6/7. Check the key (after a new fingerprint or lock removal)", this::checkKey));
     }
 
     private void generate(ItemHost host) {

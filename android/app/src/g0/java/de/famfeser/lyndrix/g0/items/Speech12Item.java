@@ -99,20 +99,6 @@ final class Speech12Item extends G0Item {
                 action("5. Speak with the default voice", h -> speak(h, false)));
     }
 
-    private static TestAction action(String label, java.util.function.Consumer<ItemHost> body) {
-        return new TestAction() {
-            @Override
-            public String label() {
-                return label;
-            }
-
-            @Override
-            public void run(ItemHost host) {
-                body.accept(host);
-            }
-        };
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Inspection
     // ---------------------------------------------------------------------------------------------

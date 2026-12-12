@@ -73,6 +73,11 @@ android {
         }
     }
 
+    // Lint gates new problems; the one known finding in the shared theme is recorded in the baseline.
+    lint {
+        baseline = file("lint-baseline.xml")
+    }
+
     buildTypes {
         release {
             minifyEnabled false
