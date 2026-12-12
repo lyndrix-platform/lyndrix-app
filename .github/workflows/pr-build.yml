@@ -82,7 +82,7 @@ jobs:
           grep -i 'uses-permission' -A1 /tmp/manifest.txt | grep -o 'android.permission.[A-Z_]*' | sort -u
           if grep -q 'android.permission.INTERNET' /tmp/manifest.txt; then echo "INTERNET permission present"; exit 1; fi
           grep 'allowBackup' /tmp/manifest.txt
-          grep 'allowBackup' /tmp/manifest.txt | grep -q '=(type 0x12)0x0'
+          grep 'allowBackup' /tmp/manifest.txt | grep -q '=false'
 
       - name: JVM unit tests
         working-directory: android
