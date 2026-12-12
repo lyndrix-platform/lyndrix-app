@@ -342,6 +342,30 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
     }
 
     @Override
+    public void askChoice(String title, String message, String[] labels, ItemHost.ChoiceResult callback) {
+        // The message and the answers sit in one custom view: AlertDialog hides the list when a message is set.
+        onMain(() -> {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            int pad = Views.dp(this, 16);
+            box.setPadding(pad, pad, pad, 0);
+            box.addView(Views.text(this, message, 14, false));
+            AlertDialog[] holder = new AlertDialog[1];
+            for (int i = 0; i < labels.length; i++) {
+                int index = i;
+                box.addView(Views.button(this, labels[i], v -> {
+                    holder[0].dismiss();
+                    callback.onChoice(index);
+                }));
+            }
+            ScrollView sv = new ScrollView(this);
+            sv.addView(box);
+            holder[0] = new AlertDialog.Builder(this).setTitle(title).setView(sv).setCancelable(false).create();
+            holder[0].show();
+        });
+    }
+
+    @Override
     public void status(String line) {
         onMain(() -> statusView.setText(line));
     }

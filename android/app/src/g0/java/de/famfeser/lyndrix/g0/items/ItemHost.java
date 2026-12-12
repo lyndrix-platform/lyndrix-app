@@ -42,6 +42,16 @@ public interface ItemHost {
         void onAnswer(boolean yes);
     }
 
+    interface ChoiceResult {
+        void onChoice(int index);
+    }
+
+    /**
+     * Asks to pick one of several answers (cannot be dismissed without choosing) and reports the index on the main
+     * thread. Used for facts only the tester can see; the answers go into the report as declared facts.
+     */
+    void askChoice(String title, String message, String[] labels, ChoiceResult callback);
+
     /** Asks a yes/no question that cannot be dismissed and reports the answer on the main thread. */
     void askYesNo(String title, String message, YesNoResult callback);
 
