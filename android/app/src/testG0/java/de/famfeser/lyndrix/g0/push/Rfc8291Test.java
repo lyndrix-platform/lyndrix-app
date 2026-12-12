@@ -21,7 +21,7 @@ import org.junit.Test;
 /** Known answers of RFC 8291 section 5 and appendix A, plus the behaviour a receiver must have. */
 public class Rfc8291Test {
 
-    private static final byte[] AUTH = Rfc8291Vectors.b64(Rfc8291Vectors.AUTH_SECRET);
+    private static final byte[] AUTH = Rfc8291Vectors.b64(Rfc8291Vectors.RFC_EXAMPLE_AUTH_SECRET);
     private static final byte[] UA_PUBLIC = Rfc8291Vectors.b64(Rfc8291Vectors.RECEIVER_PUBLIC);
 
     @Test
@@ -48,7 +48,7 @@ public class Rfc8291Test {
 
     @Test
     public void derivedSecretsMatchAppendixA() throws Exception {
-        byte[][] k = Rfc8291.deriveKeys(Rfc8291Vectors.b64(Rfc8291Vectors.ECDH_SECRET), AUTH,
+        byte[][] k = Rfc8291.deriveKeys(Rfc8291Vectors.b64(Rfc8291Vectors.RFC_EXAMPLE_ECDH_SECRET), AUTH,
                 Rfc8291Vectors.b64(Rfc8291Vectors.SALT), UA_PUBLIC, Rfc8291Vectors.b64(Rfc8291Vectors.SENDER_PUBLIC));
         assertEquals(Rfc8291Vectors.CEK, Hex.base64Url(k[0]));
         assertEquals(Rfc8291Vectors.NONCE, Hex.base64Url(k[1]));

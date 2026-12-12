@@ -17,7 +17,7 @@ import java.util.Arrays;
 public final class Rfc8291Vectors {
 
     public static final String PLAINTEXT = "When I grow up, I want to be a watermelon";
-    public static final String AUTH_SECRET = "BTBZMqHH6r4Tts7J_aSIgg";
+    public static final String RFC_EXAMPLE_AUTH_SECRET = "BTBZMqHH6r4Tts7J_aSIgg";
     public static final String RECEIVER_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
     public static final String RECEIVER_PUBLIC =
             "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
@@ -25,7 +25,7 @@ public final class Rfc8291Vectors {
     public static final String SENDER_PUBLIC =
             "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
     public static final String SALT = "DGv6ra1nlYgDCS1FRnbzlw";
-    public static final String ECDH_SECRET = "kyrL1jIIOHEzg3sM2ZWRHDRB62YACZhhSlknJ672kSs";
+    public static final String RFC_EXAMPLE_ECDH_SECRET = "kyrL1jIIOHEzg3sM2ZWRHDRB62YACZhhSlknJ672kSs";
     public static final String IKM = "S4lYMb_L0FxCeq0WhDx813KgSYqU26kOyzWUdsXYyrg";
     public static final String CEK = "oIhVW04MRdy2XN9CiKLxTg";
     public static final String NONCE = "4h_95klXJ5E_qnoN";
@@ -60,7 +60,7 @@ public final class Rfc8291Vectors {
     public static String check() {
         try {
             byte[] receiverPub = b64(RECEIVER_PUBLIC);
-            byte[] auth = b64(AUTH_SECRET);
+            byte[] auth = b64(RFC_EXAMPLE_AUTH_SECRET);
             byte[] plain = PLAINTEXT.getBytes(StandardCharsets.US_ASCII);
             byte[] expected = b64(MESSAGE);
             byte[] encrypted = Rfc8291.encrypt(plain, receiverPub, auth, senderKeys(), b64(SALT));
@@ -71,7 +71,7 @@ public final class Rfc8291Vectors {
             if (!Arrays.equals(opened, plain)) {
                 return "decryption of the RFC 8291 section 5 message gives another plaintext";
             }
-            byte[][] keys = Rfc8291.deriveKeys(b64(ECDH_SECRET), auth, b64(SALT), receiverPub, b64(SENDER_PUBLIC));
+            byte[][] keys = Rfc8291.deriveKeys(b64(RFC_EXAMPLE_ECDH_SECRET), auth, b64(SALT), receiverPub, b64(SENDER_PUBLIC));
             if (!Arrays.equals(keys[0], b64(CEK)) || !Arrays.equals(keys[1], b64(NONCE))) {
                 return "content encryption key or nonce differ from appendix A";
             }
