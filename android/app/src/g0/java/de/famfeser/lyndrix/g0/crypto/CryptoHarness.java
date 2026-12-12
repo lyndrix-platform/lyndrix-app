@@ -143,9 +143,14 @@ public final class CryptoHarness {
                         der), "signature valid for another decision");
     }
 
-    /** Fresh vectors for the server side: a throwaway recipient key, a sealed blob, a signature. */
+    /** Vectors for the server side: a fresh sealed blob for the fixed throwaway recipient, a fresh signature. */
     private static void exportVectors(Result r, SecureRandom random) throws GeneralSecurityException {
-        r.info("vector.fixed.seal.recipient_private_scalar_hex", KnownAnswers.SEAL_RECIPIENT_D);
+        r.info("vector.fixed.seal.recipient_public_x_hex", KnownAnswers.SEAL_RECIPIENT_X);
+        r.info("vector.fixed.seal.recipient_public_y_hex", KnownAnswers.SEAL_RECIPIENT_Y);
+        r.info("vector.note.private_keys",
+                "no private key is exported. The fixed recipient's private scalar is the published test constant "
+                        + "SEAL_RECIPIENT_D in KnownAnswers.java of this repository (throwaway test key, protects nothing); "
+                        + "the fresh sealed blob below is sealed to that same recipient, so the server side opens it with it");
         r.info("vector.fixed.seal.context", KnownAnswers.SEAL_CONTEXT);
         r.info("vector.fixed.seal.blob_hex", KnownAnswers.SEAL_BLOB);
         r.info("vector.fixed.seal.expected_plaintext", KnownAnswers.SEAL_PLAINTEXT);
@@ -157,15 +162,18 @@ public final class CryptoHarness {
                 "blob = ephemeral public key (65 B, 0x04||X||Y) || nonce (12 B) || AES-256-GCM ciphertext || tag (16 B); "
                         + "key = HKDF-SHA-256(salt = empty, ikm = ECDH x-coordinate, info = \"" + SealedBox.INFO_PREFIX
                         + "\" + context, L = 32); AAD = context (UTF-8)");
+        r.info("vector.format.context",
+                "the AAD and HKDF context string is \"request-<request id>\" for a request and \"sub-<subscription id>\" "
+                        + "for a report; the design names only the request id and the subscription id, the prefixes are this "
+                        + "harness's choice");
         r.info("vector.format.signature",
                 "SHA256withECDSA, ASN.1 DER (not raw r||s), over the UTF-8 JCS (RFC 8785) statement");
 
-        KeyPair recipient = P256.generate(random);
+        ECPublicKey recipientPub = publicFromXy(KnownAnswers.SEAL_RECIPIENT_X, KnownAnswers.SEAL_RECIPIENT_Y);
         String context = "request-" + Hex.hex(randomBytes(random, 8));
         byte[] plain = ("{\"g0\":\"" + Hex.hex(randomBytes(random, 4)) + "\"}").getBytes(StandardCharsets.UTF_8);
-        byte[] blob = SealedBox.seal((ECPublicKey) recipient.getPublic(), context, plain, random);
-        r.info("vector.fresh.seal.recipient_private_pkcs8_base64", Hex.base64(recipient.getPrivate().getEncoded()));
-        r.info("vector.fresh.seal.recipient_public_point_hex", Hex.hex(P256.encodePoint((ECPublicKey) recipient.getPublic())));
+        byte[] blob = SealedBox.seal(recipientPub, context, plain, random);
+        r.info("vector.fresh.seal.recipient", "the fixed recipient above (fresh ephemeral key and nonce per run)");
         r.info("vector.fresh.seal.context", context);
         r.info("vector.fresh.seal.plaintext", new String(plain, StandardCharsets.UTF_8));
         r.info("vector.fresh.seal.blob_hex", Hex.hex(blob));

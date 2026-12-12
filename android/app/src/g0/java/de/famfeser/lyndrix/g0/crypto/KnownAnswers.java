@@ -1,8 +1,8 @@
 package de.famfeser.lyndrix.g0.crypto;
 
 /**
- * Fixed test vectors produced by a reference implementation (Python with pycryptodome 4.7.0, the
- * dependency the core declares) and cross-checked with the Python "cryptography" package. All keys
+ * Fixed test vectors produced by a reference implementation (Python with pycryptodome, the
+ * dependency the core declares; the version is not recorded) and cross-checked with the Python "cryptography" package. All keys
  * here are throwaway values derived from a label; they protect nothing and are public on purpose.
  */
 public final class KnownAnswers {
