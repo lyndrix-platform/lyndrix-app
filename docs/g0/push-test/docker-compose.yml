@@ -1,0 +1,35 @@
+# Throwaway ntfy server for the G0 push tests (G0-1, G0-3, G0-9). Development hosts only, never production.
+#
+#   cp .env.example .env      # set G0_BIND_ADDRESS (an address of this host the phone can reach) and G0_BASE_URL
+#   docker compose up -d
+#
+# Access control makes G0-9 meaningful: default access is "deny-all"; the user "phone" may only read the
+# push topics (up*), the user "core" may only write them, through a token. Both credentials are generated on
+# the first start (see g0-init.sh) and kept in the data volume, not in this folder.
+#
+# One port is published, on one address. Tear down with:  docker compose down -v
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    entrypoint: ["/bin/sh", "/g0/g0-init.sh"]
+    environment:
+      NTFY_BASE_URL: "${G0_BASE_URL:?set G0_BASE_URL in .env}"
+      NTFY_LISTEN_HTTP: ":80"
+      NTFY_AUTH_FILE: /var/lib/ntfy/user.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_ENABLE_LOGIN: "true"
+      NTFY_LOG_LEVEL: info
+      G0_BIND_ADDRESS: "${G0_BIND_ADDRESS:?set G0_BIND_ADDRESS in .env}"
+    ports:
+      # One port on one address (never 0.0.0.0): the address the phone reaches this host on.
+      - "${G0_BIND_ADDRESS:?set G0_BIND_ADDRESS in .env}:${G0_PORT:-8080}:80"
+    volumes:
+      - g0-ntfy-data:/var/lib/ntfy
+      - g0-ntfy-cache:/var/cache/ntfy
+      - ./g0-init.sh:/g0/g0-init.sh:ro
+    restart: "no"
+
+volumes:
+  g0-ntfy-data:
+  g0-ntfy-cache:

@@ -26,3 +26,7 @@ keystore-credentials.txt
 # IDE
 .idea/
 *.iml
+
+# Local settings of the G0 push test kit (the template .env.example is committed)
+docs/g0/push-test/.env
+docs/g0/push-test/g0-subscription.json
