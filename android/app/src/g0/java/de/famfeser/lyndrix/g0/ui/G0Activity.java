@@ -32,6 +32,8 @@ public class G0Activity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // G0-4f/G0-14: this launcher activity stands in for the shell; starting it over the keyguard is recorded.
+        de.famfeser.lyndrix.g0.assist.AssistPrefs.onShellStart(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = Views.dp(this, 16);

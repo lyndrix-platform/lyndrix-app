@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  G0-4 (target variant, device bridge 11.3): the voice-interaction XML with a session service, a recognition service
+  and supportsAssist. The service that points here ships disabled in the manifest and is enabled at run time.
+-->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="de.famfeser.lyndrix.g0.assist.AssistSessionService"
+    android:recognitionService="de.famfeser.lyndrix.g0.assist.AssistRecognitionService"
+    android:supportsAssist="true" />

@@ -15,10 +15,8 @@ public final class G0Items {
         ITEMS.add(new G0Item.NotInBuild("G0-2", "Location service start from a push",
                 "Foreground service for location started from the background, tap-to-share, background location."));
         ITEMS.add(new PushCrypto3Item());
-        ITEMS.add(new G0Item.NotInBuild("G0-4", "Assistant role listing (a to f)",
-                "Digital-assistant list behaviour with runtime-enabled components, settings intent, keyguard observation."));
-        ITEMS.add(new G0Item.NotInBuild("G0-5", "Microphone from the remote-loaded UI",
-                "getUserMedia, AudioWorklet and audio focus in the page loaded from the server."));
+        ITEMS.add(new Assist4Item());
+        ITEMS.add(new Mic5Item());
         ITEMS.add(new G0Item.NotInBuild("G0-6", "Wi-Fi name, activity and step permissions",
                 "Permission sets on Android 13 and 14 and the activity and step APIs without Play Services."));
         ITEMS.add(new Crypto7Item());
@@ -29,8 +27,7 @@ public final class G0Items {
                 "Idle mode, Doze, the 15-minute floor of periodic work and background sensor access."));
         ITEMS.add(new Speech12Item());
         ITEMS.add(new Presence13Item());
-        ITEMS.add(new G0Item.NotInBuild("G0-14", "Assist entry over the keyguard",
-                "Native unlock screen and locked-voice screen with voice_when_locked off and on."));
+        ITEMS.add(new Keyguard14Item());
     }
 
     private G0Items() {

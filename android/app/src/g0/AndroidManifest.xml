@@ -13,6 +13,13 @@
     <!-- G0-13: notification with an action that opens the confirmation prompt; BiometricPrompt. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!--
+      G0-5: the design declares RECORD_AUDIO and MODIFY_AUDIO_SETTINGS for the voice capability; the page test runs with
+      exactly that set. MODIFY_AUDIO_SETTINGS is a normal (install-time) permission. RECORD_AUDIO was added for G0-12 and is
+      also used by G0-5 and the locked-voice screen of G0-14. The assistant components of G0-4/G0-14 need no permission of
+      the app (their BIND_VOICE_INTERACTION is held by the system).
+    -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Package visibility (API 30+): list speech recognizers and text-to-speech engines. -->
     <queries>
@@ -78,6 +85,82 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/G0Theme" />
+
+        <!-- G0-5: hosts the test page from the remote origin in a WebView (no bridge to the app). -->
+        <activity
+            android:name=".g0.mic.MicTestActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme" />
+
+        <!--
+          G0-4 / G0-14: the assistant components of the design's target variant. All five ship DISABLED; the harness enables
+          them at run time (G0-4 button A) and switches them off again (restore). Nothing here selects the app as assistant.
+        -->
+        <service
+            android:name=".g0.assist.AssistVoiceService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/g0_voice_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <!-- G0-4d: the same service with an XML that has no recognitionService. -->
+        <service
+            android:name=".g0.assist.AssistVoiceNoRecogService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/g0_voice_interaction_norecog" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".g0.assist.AssistSessionService"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- The minimal recognition-service stub; it recognises nothing. -->
+        <service
+            android:name=".g0.assist.AssistRecognitionService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
+        <!--
+          The ASSIST activity: the native assist entry. showWhenLocked lets it appear over the keyguard (it shows only
+          the native unlock or locked-voice screen, never a WebView; the lock screen itself is never touched).
+        -->
+        <activity
+            android:name=".g0.assist.AssistEntryActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/G0Theme">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".g0.items.PresenceNotificationReceiver"
