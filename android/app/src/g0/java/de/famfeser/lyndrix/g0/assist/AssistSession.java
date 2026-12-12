@@ -48,7 +48,9 @@ public class AssistSession extends VoiceInteractionSession {
         AssistPrefs prefs = AssistPrefs.get(context);
         prefs.countSessionShow();
         prefs.trialPutIfArmed("session_show_flags", String.valueOf(showFlags));
-        setUiEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            setUiEnabled(false); // only the native entry activity is shown, not an empty session window
+        }
         try {
             startAssistantActivity(new Intent(context, AssistEntryActivity.class).putExtra(AssistEntryActivity.EXTRA_VIA, "session"));
         } catch (RuntimeException e) {
