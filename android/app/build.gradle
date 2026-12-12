@@ -60,6 +60,17 @@ android {
             versionNameSuffix "-dev"
             buildConfigField "String", "DEFAULT_SERVER_URL", '"https://ui.dev.int.fam-feser.de"'
         }
+        // Real-device test harness (design item group "G0"). Starts a native test screen instead of the
+        // WebView shell and needs no server. Its code and manifest live only in src/g0/, so prod and dev
+        // are unaffected. The placeholder origin is never contacted (the harness has no WebView).
+        g0 {
+            dimension "environment"
+            applicationIdSuffix ".g0"
+            versionNameSuffix "-g0"
+            buildConfigField "String", "DEFAULT_SERVER_URL", '"https://g0.invalid"'
+            // Identifies the exact build in exported reports (set by CI, "local" otherwise).
+            buildConfigField "String", "G0_COMMIT", '"' + (System.getenv("GITHUB_SHA") ?: "local") + '"'
+        }
     }
 
     buildTypes {
@@ -86,6 +97,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation project(':capacitor-android')
+    // BiometricPrompt with a CryptoObject for the G0 harness; only the g0 flavor gets it.
+    g0Implementation "androidx.biometric:biometric:1.1.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

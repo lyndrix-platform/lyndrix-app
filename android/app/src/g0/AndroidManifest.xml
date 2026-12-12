@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest of the "g0" flavor only (merged over src/main). It replaces the WebView launcher with the
+  native test screen and declares exactly the permissions the G0 tests need; prod and dev never see
+  any of this.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- G0-12: on-device speech recognition (microphone), network state to label runs online/offline. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- G0-13: notification with an action that opens the confirmation prompt; BiometricPrompt. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Package visibility (API 30+): list speech recognizers and text-to-speech engines. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application>
+
+        <!-- The harness has no WebView and no server: drop the shell launcher. -->
+        <activity android:name=".MainActivity" tools:node="remove" />
+
+        <activity
+            android:name=".g0.ui.G0Activity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".g0.ui.ItemActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/G0Theme" />
+
+        <!-- Notification action target, variant A: an ordinary activity (no flag for the lock screen). -->
+        <activity
+            android:name=".g0.items.PresencePromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/G0Theme" />
+
+        <!-- Variant B: the same screen, allowed to show over the keyguard and to turn the screen on. -->
+        <activity
+            android:name=".g0.items.PresencePromptLockedActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/G0Theme" />
+
+        <receiver
+            android:name=".g0.items.PresenceNotificationReceiver"
+            android:exported="false" />
+
+        <provider
+            android:name=".g0.ui.G0FileProvider"
+            android:authorities="${applicationId}.g0share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/g0_share_paths" />
+        </provider>
+    </application>
+</manifest>

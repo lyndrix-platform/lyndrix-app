@@ -29,7 +29,7 @@ public final class KnownAnswers {
     public static final String SEAL_NONCE = "0102030405060708090a0b0c";
     public static final String SEAL_CONTEXT = "sub-00000000-0000-4000-8000-000000000001";
     public static final String SEAL_PLAINTEXT = "{\"seq\":7,\"value\":\"test\"}";
-    public static final String SEAL_SHARED_SECRET = "1b76df985da05c2e28c0e1db4078c6cdd97d48fd32b4199ec7983a374ffb0d18";
+    public static final String SEAL_ECDH_X_HEX = "1b76df985da05c2e28c0e1db4078c6cdd97d48fd32b4199ec7983a374ffb0d18";
     public static final String SEAL_AES_KEY = "6ce659b3ba776604bebc23ee959b6f0c2f4422e31fb3b4a03a50ab216cce19a2";
     public static final String SEAL_BLOB =
             "0490fb64ff858906eaf34d66488fdb7235f5fd7106e716d0f627216f454acd3ecd6284813031679953fbd9e0b48ce2"

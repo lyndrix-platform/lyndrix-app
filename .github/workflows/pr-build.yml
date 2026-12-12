@@ -1,0 +1,86 @@
+name: pr-build
+
+# Pull-request and test-branch check: builds the debug APKs of all flavors (prod, dev, g0), runs the JVM
+# unit tests and Android lint, and uploads the g0 (device test harness) debug APK as an artifact.
+# Debug builds need no secrets, so this workflow declares none and reads the repository only.
+# The release workflow (release.yml, tag driven, signed) is separate and unchanged.
+
+on:
+  pull_request:
+  push:
+    branches: ['test/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Capacitor 7 needs JDK 21 and Node 20+ (same toolchain as the release workflow).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Resolve the build version
+        run: |
+          set -euo pipefail
+          PYV="$(awk -F'"' '/^__version__/{print $2}' version.py)"
+          echo "APP_VERSION_NAME=${PYV}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Sync Capacitor project
+        run: npx cap sync android
+
+      - name: Build debug APKs (prod, dev, g0)
+        working-directory: android
+        run: ./gradlew assembleProdDebug assembleDevDebug assembleG0Debug --no-daemon
+
+      - name: JVM unit tests
+        working-directory: android
+        run: ./gradlew testProdDebugUnitTest testDevDebugUnitTest testG0DebugUnitTest --no-daemon
+
+      - name: Android lint
+        working-directory: android
+        run: ./gradlew lintProdDebug lintDevDebug lintG0Debug --no-daemon
+
+      - name: Upload the g0 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lyndrix-g0-debug-apk
+          path: android/app/build/outputs/apk/g0/debug/app-g0-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            android/app/build/reports/lint-results-*.html
+            android/app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 14
