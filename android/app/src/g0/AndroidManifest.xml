@@ -25,16 +25,23 @@
     </queries>
 
     <!--
-      Nothing in this build uses the network (the harness has no server, no WebView and no HTTP call), so the
-      permission inherited from the shell manifest is removed: "nothing leaves the phone" is then a property of
-      the APK. Backup is switched off too, so results and the attestation chain never reach a cloud backup.
-      CI checks the merged manifest for both.
+      G0-1/3/9 talk to a push server: the shell's INTERNET permission is kept in this flavor only (prod and dev
+      are untouched). Plain HTTP to a private address of a throwaway test server is allowed by the network
+      security config below, for this flavor only. CI checks the merged manifest against the expected set.
     -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
+    <!--
+      Auto Backup is switched ON in this flavor, unlike the other test builds: G0-8 tests that the backup rules
+      keep the test credential out of a backup. The rules (data extraction rules and the older full backup
+      content) include a canary and exclude the credential folder; the backup agent only logs what the system does.
+    -->
     <application
-        android:allowBackup="false"
-        tools:replace="android:allowBackup">
+        android:allowBackup="true"
+        android:fullBackupOnly="true"
+        android:backupAgent=".g0.backup.G0BackupAgent"
+        android:dataExtractionRules="@xml/g0_data_extraction_rules"
+        android:fullBackupContent="@xml/g0_backup_content"
+        android:networkSecurityConfig="@xml/g0_network_security_config">
 
         <!-- The harness has no WebView and no server: drop the shell launcher. -->
         <activity android:name=".MainActivity" tools:node="remove" />
@@ -75,6 +82,23 @@
         <receiver
             android:name=".g0.items.PresenceNotificationReceiver"
             android:exported="false" />
+
+        <!--
+          UnifiedPush messages from the distributor app. Exported on purpose: the distributor is another app.
+          The library's own receiver is replaced by this one (a documented hook) so the raw bytes can be seen.
+        -->
+        <receiver
+            android:name=".g0.push.G0PushReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name=".g0.ui.G0FileProvider"
