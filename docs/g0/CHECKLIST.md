@@ -1,8 +1,8 @@
-# G0 device test checklist (build 2)
+# G0 device test checklist (build 3)
 
 Real-device tests for the Lyndrix phone app, run on the reference phone (a current Samsung flagship,
-Android 16 / One UI). This build covers eight items (G0-1, G0-3, G0-7, G0-8, G0-9, G0-10, G0-12, G0-13); the
-others follow in a later build. G0-7, G0-12, G0-13 and the standard run of G0-8 need no server. The push items
+Android 16 / One UI). This build covers eleven items (G0-1, G0-3, G0-4, G0-5, G0-7, G0-8, G0-9, G0-10, G0-12, G0-13,
+G0-14); the others follow in a later build. G0-7, G0-12, G0-13 and the standard run of G0-8 need no server. The push items
 (G0-1, G0-3, G0-9) need a **throwaway ntfy test server** and a **UnifiedPush distributor app** on the phone;
 the supervisor sets up the server (see "Supervisor: server side of the push tests" below and
 `docs/g0/push-test/README.md`).
@@ -19,6 +19,25 @@ not per address range, and the test server is addressed by IP at a time the repo
 build therefore allows cleartext to any host; it exists only as a test build, signed with a public test key,
 installed on the test phone and removed afterwards. The app itself only contacts the address you register
 through the distributor.
+
+**What build 3 adds (g0 build only; prod and dev are untouched):**
+- **One new permission, `MODIFY_AUDIO_SETTINGS`** (a normal install-time permission, no dialog). The design declares
+  `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` for the voice capability, and G0-5 tests the microphone of the remote-loaded
+  page with exactly that set. `RECORD_AUDIO` is already there (G0-12); G0-5 and the locked-voice screen of G0-14 use it too.
+  Microphone audio is never stored or sent: the page counts samples and shows a level, the app only asks the page for a
+  short text of numbers, and it blocks every request of the page that is not to the test origin.
+- **Components, all disabled in the manifest** (no permission needed; the system's `BIND_VOICE_INTERACTION` is held by
+  Android): a voice-interaction service (and a second one without `recognitionService`, for G0-4d), its session service,
+  a recognition-service stub and an ASSIST activity. Nothing is switched on until you press "A" in G0-4 or "1" in G0-14.
+- A WebView screen that hosts the test page of G0-5 (no bridge to the app, no storage, only the one test origin).
+
+> **G0-4 AND G0-14 CAN CHANGE YOUR DIGITAL ASSISTANT SETTING, AND EVERYTHING CAN BE UNDONE.**
+> The app never selects itself and never opens a role dialog: it opens the system's own screen and **you** choose. Before
+> you start, look at Settings, Apps, Default apps, Digital assistant app and **note which assistant is selected now**. The app
+> also records it (on the phone only, never in the report) and shows it on screen. **To undo everything press "R. RESTORE"**
+> (it switches every component off again) **and choose your own assistant again** in that system screen; "S0. Show state"
+> must then say that the app is not the selected assistant and all components are off. Uninstalling the app also removes
+> everything. The tests never ask you to remove or weaken the screen lock.
 
 > **Before you start**
 > - Install **only the APK the supervisor hands over** (or the artifact of the run you were told to use).
@@ -39,6 +58,8 @@ through the distributor.
 > - G0-1 takes **four nights** in all (two with, two without the battery exemption). Each evening ends with
 >   "Start a night" as the last step; each morning starts with "Close the night" and the sender's line. A
 >   night without the sender's line, or whose clocks could not be measured, does not count.
+> - G0-4 and G0-14: **note your current digital assistant first, and finish with "R. RESTORE"** (see above). G0-5 needs the
+>   supervisor's test page (address and certificate fingerprint).
 > - G0-8: the restore run needs a second phone or an uninstall and restore; the standard run alone can only
 >   reach "changed".
 
@@ -65,8 +86,9 @@ and install again (this deletes the stored results).
 - For the push items: the phone and the test server are on the same network (Wi-Fi or VPN), the ntfy app is
   installed, its default server set and logged in to the test server (see G0-1, setup), and the sender's computer has the
   subscription file.
-- Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-8, G0-3, G0-9, G0-1 (G0-1 takes four nights, so
-  start it last; the nights are the only thing running).
+- Do the items in this order: G0-7, G0-12, G0-13, G0-10, G0-5, G0-4, G0-14, G0-8, G0-3, G0-9, G0-1 (G0-1 takes four
+  nights, so start it last; the nights are the only thing running). Run G0-12 before G0-4: with the assistant components
+  switched on a second speech recognizer shows up on the phone.
 - The optional security steps at the end of G0-13 change phone settings. Only the owner of the phone decides
   about them. You can skip them: leave them as "not run".
 
@@ -219,6 +241,135 @@ settings path you used and which fingerprint or lock changes you made. The `key_
 **Hand over:** `sign.statement_utf8`, `sign.statement_hex`, `sign.signature_der_hex`, `sign.public_point_hex`
 and `sign.signed_layout` describe the exact bytes that were signed, so the server side can verify them.
 
+## G0-4 Assistant role listing (a to f)
+
+**Read the box at the top first: this item can change your digital assistant setting, and "R. RESTORE" undoes it.**
+
+**Preparation:** note your current digital assistant. Do not run it while G0-12 is half done. A screen lock must be set for
+step f. Nothing is installed or selected unless you do it yourself in the system screen.
+
+**What the design asks** (device bridge 11.3, items a to f; all of a, b, c passing selects the target variant, any failure of
+a, b or c selects the fallback variant B). The app can read the state of its own components, the role and the selected
+assistant, but **not the list of assistant apps**: whether "Lyndrix G0" is listed is what *you* see and declare.
+
+| Sub-item | Pass (design) | How this build decides |
+|---|---|---|
+| a listing after runtime enable | listed after `setComponentEnabledSetting(ENABLED)`, no reinstall or reboot | baseline not listed (declared), components read back enabled and no reinstall or reboot since the baseline (measured: package update time and boot count unchanged), then listed (declared) |
+| b listing after disable | gone from the list | needs a to have shown it listed; app not selected; components read back disabled; not listed (declared) |
+| c disable while holding the role | clean fall back to the default, no stuck state, no crash | app held the role (measured), components off, **at least 20 s later** (harness rule) the role, the active service and the selection no longer name the app (measured), you declare the settings show the default or previous assistant and that nothing crashed. "None" instead of a default is **changed**; still the app, an error or a crash is **fail** |
+| d AOSP requirement | not listed without `recognitionService`, listed with it | the variant whose XML has no `recognitionService` is enabled alone (the ASSIST activity stays off, it would qualify on its own); not listed (declared) and a was listed = pass; listed without it = **changed** ("record the difference, keep the stub") |
+| e settings intent | the chosen intent opens the digital-assistant screen | intent 1 `ACTION_VOICE_INPUT_SETTINGS` has a target (measured) and you declare the screen: the assistant screen = pass; the list of default apps = **changed**; wrong or empty = fail. If intent 1 has no target, intent 2 (`ACTION_MANAGE_DEFAULT_APPS_SETTINGS`) is the fallback and shows the assistant screen or the default-apps list = **changed** |
+| f keyguard observation | native unlock screen over the keyguard, no WebView | see the shared trial below (switch off) |
+
+**Steps** (the letters are the button labels; the item screen has the same list)
+1. "1. Baseline", then "S1" (opens the system's assistant settings), look at the list, come back, "S3. Declare" (must be No).
+2. "A. Enable the components". Do not reinstall or reboot. "S1", look, "S3" (must be Yes). Do **not** select anything yet.
+3. e: "S1" and "S2" show the two screens; after each, "S4. Declare what the screen showed".
+4. b: "B. Disable". "S1", look, "S3" (must be No).
+5. d: "D. Enable only the variant without recognitionService". "S1", look, "S3". Then "B" again.
+6. c (your decision): "A", select Lyndrix G0 as digital assistant yourself in the system screen, then "C1" (it asks for
+   confirmation and shows your previous assistant), wait 20 seconds or more, "C2. Check the state", look at "S1" and
+   "C3. Declare".
+7. f: "A", select Lyndrix G0 again, "F1. Arm", **lock the phone and wait until it is locked**, call the assistant (side key
+   long press, corner swipe or whatever starts the digital assistant on your phone), look at the lock screen **without unlocking**,
+   tap "Unlock" on the app's screen and unlock, come back, "F2. Read" and answer the questions.
+8. **Always at the end: "R. RESTORE", then choose your own assistant again.** "S0. Show state" confirms.
+
+**The keyguard trial (f and G0-14).** The app's assist entry shows, over the lock screen, the native "unlock to use the
+assistant" screen with the switch off, and the native locked-voice screen with the switch on. A trial counts only when: the
+app was the selected assistant when it was armed (measured), the phone really was locked when the entry started
+(`KeyguardManager.isDeviceLocked()`, measured; a run where the phone made you unlock first is reported as such and does not
+count as a pass), the right screen appeared for the switch state, no WebView exists in it, the launcher activity (the harness's
+stand-in for the app's WebView shell) was not started while locked, and no conversation text was on the locked screen. For that
+last point the screen holds a random canary string as a stand-in for the transcript and the answer; a scan of the screen's own texts must not find it
+while locked and **must find it after you unlock with the screen's button** (positive control; harness rule: without it the
+scan is not trusted). You also declare what you saw.
+
+**Pass rule, as implemented:** each sub-item has its own result (see the table); the item result is the worst of them
+(fail, then changed, then not run, then pass), and the reasons say which sub-item each belongs to. A line `result.variant`
+says whether the target variant A is selectable (a, b, c passed), fallback B is selected (one of them failed) or it is undecided.
+
+**What a pass does not prove:** other phones or Android releases (the design asks for one more vendor build if available);
+that the role survives reboots and updates; that the product's session code, speech and server calls work (the recognition
+service recognises nothing, the entry is a native test screen); that the list you looked at is the one every user sees. "Listed",
+the screens and the fall-back are declared by you.
+
+## G0-5 Microphone from the remote-loaded UI
+
+**Preparation:** the supervisor runs the test page (section "Supervisor: the G0-5 test page" below) and gives you an address
+(`https://...`) and a certificate fingerprint. A quiet room is not needed, you need to speak or clap. Other apps' music
+is only for the optional audio focus check.
+
+**What the design asks:** `getUserMedia` with the manifest permissions (`RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`), and AudioWorklet and audio focus
+in the page loaded from the server; pass "capture and playback work"; the design says audio is captured in the foreground only.
+**What stays on the phone:** the page counts samples and shows a level. It records nothing, stores nothing and sends nothing
+(it has no network code, the app blocks every request that is not to the test origin, and the page cannot call the app).
+
+**Steps**
+1. "0. Set the test page": type the address and the fingerprint. They stay in the app's private preferences and are not exported.
+2. "1. Open the page (allowed origin = configured)". In the page: "Start microphone" (Android asks for the microphone
+   permission the first time: allow), speak or clap for at least 5 seconds, "Stop". "Play tone (WebAudio)" and "Play sound
+   (audio element)": listen. "Try camera (must be refused)". **Optional background run:** start the microphone, press Home or
+   lock the phone, wait 10 to 20 seconds, come back (the app ends any capture itself 40 s after it left the screen, so the
+   microphone is never left open). Then "Read result and close" at the bottom.
+3. "3. Declare what you heard" (the tone and the sound; yes or no).
+4. "2. Open the page with a decoy origin": in this run the app allows the microphone for **another** origin. In the page press
+   "Start microphone": it must be refused. "Read result and close".
+5. Optional audio focus: start music in another app, repeat step 2 and then "4. Declare audio focus" (recorded only, the design
+   gives no pass rule).
+
+**Pass rule, as implemented** (numbers marked *harness rule* are not from the design): the page loaded from the configured https
+origin (the certificate is accepted only if its fingerprint is the one you typed, and only for that origin); the page reports a
+secure context with `mediaDevices`; the app granted the microphone to that origin for audio capture **only** (a grant to anything
+else is a fail); capture of at least 3 s of audio (*harness rule*) with non-zero samples and a peak of at least 0.02
+(*harness rule*; only zeros is a fail, a quiet capture is "run it again and speak"); the AudioWorklet worked (the older
+ScriptProcessor fallback is **changed**); the tone and the audio-element sound both ran in the page **and** you heard them
+(playback cannot be measured from the page alone); the camera request was refused (a grant is a fail); and in the decoy run
+the app refused and the page reported `NotAllowedError` (a grant or a capture is a fail). A **background run** that
+shows the page kept capturing while the app was away is **changed** (it works, but the product has to stop capture itself: the
+design says foreground only); a background run that shows none, or none done, does not change a pass, and the report says
+which. Facts the app measured are under `measured.*`, what you said under `declared.*`.
+
+**What a pass does not prove:** the same with the production origin and its real certificate (the test uses a pinned
+self-signed one), the production page's own audio code, speech quality, long sessions, headsets, calls or other apps using the
+microphone, other phones or WebView versions. The negative run switches the app's allowed origin to a decoy: it shows the app's
+origin check and the WebView's refusal, not an attack from a second real origin. Screen-off behaviour is only what the optional
+run shows. Audio focus is what you observed.
+
+## G0-14 Assist entry over the keyguard
+
+**Read the box at the top first: this item needs your digital assistant setting, and "R. RESTORE" undoes it.** The test never asks
+you to remove or weaken the screen lock; the only way past it is the system's own unlock prompt.
+
+**What the design asks:** with `voice_when_locked` **off** the assist entry over the keyguard shows a native "unlock to use the
+assistant" screen and never starts the main activity or the WebView; with it **on** a native locked-voice screen runs
+(push to talk, speaking indicator, `KeyguardManager.isDeviceLocked()` true, no WebView, no text of the conversation on the lock
+screen). Fail: locked voice is not offered and the switch is hidden. In this build the switch is a plain setting of the test
+(the product turns it on only on the native screen with biometric or credential).
+
+**Steps**
+1. Preparation: the way you call the assistant (side key long press, corner swipe) must start the *digital assistant app*; if it
+   starts another assistant, change that phone setting yourself (and note it: changing it back is yours).
+2. "1. Enable the assistant components", "2. Open the assistant settings": select Lyndrix G0 yourself.
+3. OFF trial: "3. Arm the OFF trial", lock the phone, wait until it is locked, call the assistant, look at the lock screen **without
+   unlocking**, tap "Unlock" on the app's screen and unlock, "4. Read the OFF trial", answer the questions.
+4. ON trial: "5. Arm the ON trial", the same, "6. Read the ON trial". On the locked-voice screen tap "Push to talk" once and say a few
+   words (the level is only measured, nothing is stored or sent), look for any text, then unlock with the screen's button.
+5. "R. RESTORE", choose your own assistant again.
+
+**Pass rule, as implemented:** both trials pass, each as described under "The keyguard trial" in G0-4: right screen for the
+switch state, `isDeviceLocked()` true at the entry, no WebView in it, the launcher activity not started while locked, no
+conversation text (scan with positive control, *harness rule*), and what you saw agrees. **Fail:** the wrong screen, a WebView,
+the launcher activity over the keyguard, conversation text, or (switch on) no entry over the keyguard at all although the app was
+the selected assistant and you called it (locked voice not offered). **Changed:** switch off and the platform makes you unlock
+before any assistant screen appears (the native unlock screen could not be observed). A trial on an unlocked phone, with the app not
+selected, or whose measured and declared facts disagree is **not run**.
+
+**What a pass does not prove:** the product's own locked-voice code, its session handling and server calls; other ways to call the
+assistant (hotword, headset button); trust agents (a watch or trusted place can make the phone count as unlocked: the trial then
+does not count); notifications or other apps on the lock screen; that no text appears in the assistant's own system windows. The
+microphone level on the locked-voice screen is an extra observation, not part of the design's rule. One phone and one Android build.
+
 ## Supervisor: server side of the push tests
 
 The push items G0-1, G0-3 and G0-9 need a throwaway test server and a sender, both in `docs/g0/push-test/`
@@ -254,6 +405,15 @@ against public sources): the exact wording and position of the ntfy settings nam
 release; that the Play build offers "Enable UnifiedPush" (Settings, Advanced) like the F-Droid build; whether
 ntfy shows a persistent notification for instant delivery on the reference phone; that ntfy's own battery
 optimisation entry can be found under the app's system battery settings on the reference phone.
+
+## Supervisor: the G0-5 test page
+
+G0-5 needs a page from a real remote origin. The kit is in `docs/g0/mic-test/` (read its README): a throwaway self-signed
+certificate for the host's address, then `python3 serve_mic_test.py --bind <address> --port 8443 --cert ... --key ...` from that
+folder. It serves **one page on one port of one address** over https (a secure context is required by `getUserMedia`; plain
+`http.server` would make the page report "no mediaDevices"), has no credential or default, logs no client address and
+prints the certificate's SHA-256 fingerprint. Give the tester the address and the fingerprint. The page analyses the audio on the phone and
+uploads nothing. Afterwards stop the server and delete the key.
 
 ## G0-1 Push wake under Doze
 
@@ -490,8 +650,11 @@ vulnerability.
 3. The report holds the phone model, brand and device name, Android version, security patch level, build
    display string, whether a screen lock is set, the app build and commit, and per item the result, the
    measurements, your notes and a timestamp. It also holds your spoken test sentence as recognised text and
-   the attestation certificates of the test key, which can be specific to the phone's batch or device. It
-   contains no account names, no device serial number or advertising id, and **no server address**: the push
+   the attestation certificates of the test key, which can be specific to the phone's batch or device. The
+   assistant items add the state of the assistant components, the role state and what you declared (G0-4, G0-14); G0-5 adds the
+   numbers the test page reported and the app's permission decisions. The test page's address, your previous assistant and any
+   audio stay on the phone: of the page only a short hash prefix of the certificate fingerprint is exported, never the address.
+   It contains no account names, no device serial number or advertising id, and **no server address**: the push
    items store only a short hash prefix of the endpoint, never the address, the topic or the keys (the
    subscription file you share with the sender is a separate file and is not part of the report). The push
    items do list the distributor app's package name and the phone's state at every message. **Send it only to
@@ -503,6 +666,9 @@ vulnerability.
 2. Delete the shared copies you do not need (in the mail or messenger app, the downloads folder, the APK
    zip).
 3. If you added a fingerprint (optional step O1), delete it in the phone's settings.
+   **G0-4 and G0-14: press "R. RESTORE" in either item and choose your own digital assistant again** (Settings, Apps, Default
+   apps, Digital assistant app); "S0. Show state" must say the app is not the selected assistant and all components are off.
+   G0-5: stop the supervisor's test page; you may take the microphone permission away in the app's settings.
 4. Push items: tap "F. Unregister" in G0-1, then remove the test server's user from the ntfy app, set ntfy's
    default server back, delete `g0-subscription.json` everywhere you sent it.
 5. Uninstall **Lyndrix G0** (Settings > Apps). This removes the app's results (`g0_state`), the report
@@ -518,8 +684,8 @@ vulnerability.
 | G0-1 | Push wake under Doze (UnifiedPush/ntfy, 30+ minutes screen off) | **in this build** (needs the test server, two nights per condition, four nights in all) |
 | G0-2 | Location foreground service from a push, tap-to-share, background location | next build |
 | G0-3 | Encrypted push (RFC 8291) for notifications and wakes | **in this build** (needs the test server) |
-| G0-4 (a-f) | Assistant role listing with runtime-enabled components, keyguard observation | next build |
-| G0-5 | Microphone from the remote-loaded UI (getUserMedia, AudioWorklet, audio focus) | next build |
+| G0-4 (a-f) | Assistant role listing with runtime-enabled components, keyguard observation | **in this build** (changes your assistant setting if you choose so; restore button) |
+| G0-5 | Microphone from the remote-loaded UI (getUserMedia, AudioWorklet, audio focus) | **in this build** (needs the supervisor's test page) |
 | G0-6 | Wi-Fi name permissions, activity and step APIs without Play Services | next build |
 | G0-7 | Crypto with the declared dependencies, sealed reports, presence signatures | **in this build** (phone side; server direction recorded by hand) |
 | G0-8 | Credential backup and restore on a new phone | **in this build** (standard run on one phone; restore run optional, needs a second phone or adb) |
@@ -528,4 +694,4 @@ vulnerability.
 | G0-11 | Background answer and periodic report per capability | next build |
 | G0-12 | On-device speech recognition and synthesis | **in this build** |
 | G0-13 | Keystore key with per-use authentication, notification prompt, attestation | **in this build** |
-| G0-14 | Assist entry over the keyguard, native unlock and locked-voice screens | next build |
+| G0-14 | Assist entry over the keyguard, native unlock and locked-voice screens | **in this build** (needs the assistant selected; restore button) |
