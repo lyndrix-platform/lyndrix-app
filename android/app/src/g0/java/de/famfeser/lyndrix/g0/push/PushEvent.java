@@ -13,7 +13,7 @@ public final class PushEvent {
     private final Map<String, String> values = new LinkedHashMap<>();
 
     public PushEvent put(String key, String value) {
-        values.put(key, clean(value));
+        values.put(key, clean(Redact.scrub(value)));
         return this;
     }
 

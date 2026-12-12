@@ -22,11 +22,15 @@ final class Fetcher {
         String error = "";
     }
 
+    /** Requests the harness started since the process began (for measuring what a receiver did). */
+    static final java.util.concurrent.atomic.AtomicInteger REQUESTS = new java.util.concurrent.atomic.AtomicInteger();
+
     private Fetcher() {
     }
 
     static Outcome get(String url) {
         Outcome o = new Outcome();
+        REQUESTS.incrementAndGet();
         long t0 = SystemClock.elapsedRealtime();
         HttpURLConnection conn = null;
         try {
@@ -53,7 +57,7 @@ final class Fetcher {
                 o.error = "HTTP " + code;
             }
         } catch (IOException | RuntimeException e) {
-            o.error = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            o.error = Redact.error(e); // class name only: the message names host and port
         } finally {
             if (conn != null) {
                 conn.disconnect();

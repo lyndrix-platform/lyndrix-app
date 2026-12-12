@@ -57,7 +57,7 @@ public final class HarnessKeyManager implements KeyManager {
         } catch (Exception e) {
             // Any failure is "undecryptable": the connector treats a null result as a message it cannot open.
             raw.outcome = "failed";
-            raw.error = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            raw.error = Redact.error(e);
             raw.decryptMs = SystemClock.elapsedRealtime() - t0;
             return null;
         }
