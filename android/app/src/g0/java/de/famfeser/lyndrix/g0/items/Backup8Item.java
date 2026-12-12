@@ -159,6 +159,8 @@ final class Backup8Item extends G0Item {
         if (ext != null) {
             facts.put("cloud_credential_backed_up", String.valueOf(ext[0].backsUp("file", CredentialFiles.CREDENTIAL)));
             facts.put("transfer_credential_backed_up", String.valueOf(ext[1].backsUp("file", CredentialFiles.CREDENTIAL)));
+            facts.put("cloud_push_prefs_backed_up", String.valueOf(ext[0].backsUp("sharedpref", "g0_push.xml")));
+            facts.put("transfer_push_prefs_backed_up", String.valueOf(ext[1].backsUp("sharedpref", "g0_push.xml")));
             facts.put("cloud_canary_backed_up", String.valueOf(ext[0].backsUp("file", CredentialFiles.CANARY)));
             facts.put("transfer_canary_backed_up", String.valueOf(ext[1].backsUp("file", CredentialFiles.CANARY)));
             ms.add(new Measurement("rules.control_file_in_cloud_backup",
@@ -166,6 +168,7 @@ final class Backup8Item extends G0Item {
         }
         if (legacy != null) {
             facts.put("legacy_credential_backed_up", String.valueOf(legacy.backsUp("file", CredentialFiles.CREDENTIAL)));
+            facts.put("legacy_push_prefs_backed_up", String.valueOf(legacy.backsUp("sharedpref", "g0_push.xml")));
         }
         ms.add(new Measurement("location.credential_file", "files/" + CredentialFiles.CREDENTIAL + " (domain file)"));
 
@@ -328,6 +331,9 @@ final class Backup8Item extends G0Item {
             s.cloudCredentialBackedUp = bool(facts.get("standard.cloud_credential_backed_up"));
             s.transferCredentialBackedUp = bool(facts.get("standard.transfer_credential_backed_up"));
             s.legacyCredentialBackedUp = bool(facts.get("standard.legacy_credential_backed_up"));
+            s.cloudPushPrefsBackedUp = bool(facts.get("standard.cloud_push_prefs_backed_up"));
+            s.transferPushPrefsBackedUp = bool(facts.get("standard.transfer_push_prefs_backed_up"));
+            s.legacyPushPrefsBackedUp = bool(facts.get("standard.legacy_push_prefs_backed_up"));
             s.cloudCanaryBackedUp = bool(facts.get("standard.cloud_canary_backed_up"));
             s.transferCanaryBackedUp = bool(facts.get("standard.transfer_canary_backed_up"));
             s.keyNonExportable = bool(facts.get("standard.key_non_exportable"));

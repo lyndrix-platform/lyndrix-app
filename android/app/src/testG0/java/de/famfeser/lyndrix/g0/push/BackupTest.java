@@ -37,6 +37,9 @@ public class BackupTest {
         s.cloudCredentialBackedUp = false;
         s.transferCredentialBackedUp = false;
         s.legacyCredentialBackedUp = false;
+        s.cloudPushPrefsBackedUp = false;
+        s.transferPushPrefsBackedUp = false;
+        s.legacyPushPrefsBackedUp = false;
         s.cloudCanaryBackedUp = true;
         s.transferCanaryBackedUp = true;
         s.keyNonExportable = true;
@@ -98,6 +101,38 @@ public class BackupTest {
     @Test
     public void aRealRestoreWithNothingLeftPasses() {
         assertEquals(Verdict.PASS, BackupAssessment.evaluate(goodStandard(), goodRestore()).verdict);
+    }
+
+    @Test
+    public void aRestoredInstallReachesPassFromTheRestoreEvidenceAlone() {
+        // The app cannot produce standard facts on a restored install: the restore result must decide alone.
+        BackupAssessment.Result r = BackupAssessment.evaluate(null, goodRestore());
+        assertEquals(r.reason, Verdict.PASS, r.verdict);
+        assertTrue(r.reason, r.reason.contains("old phone's report"));
+    }
+
+    @Test
+    public void aRestoredInstallStillFailsOnSurvivingCredentials() {
+        BackupAssessment.Restore x = goodRestore();
+        x.keystoreKeyPresent = true;
+        assertEquals(Verdict.FAIL, BackupAssessment.evaluate(null, x).verdict);
+    }
+
+    @Test
+    public void pushPreferencesInTheBackupFailTheStandardRun() {
+        BackupAssessment.Standard s = goodStandard();
+        s.cloudPushPrefsBackedUp = true;
+        BackupAssessment.Result r = BackupAssessment.evaluate(s, null);
+        assertEquals(r.reason, Verdict.FAIL, r.verdict);
+        assertTrue(r.reason, r.reason.contains("push preferences"));
+        s = goodStandard();
+        s.legacyPushPrefsBackedUp = null;
+        assertEquals(Verdict.NOT_RUN, BackupAssessment.evaluate(s, null).verdict);
+    }
+
+    @Test
+    public void noRestoreEvidenceAndNoStandardRunIsNotRun() {
+        assertEquals(Verdict.NOT_RUN, BackupAssessment.evaluate(null, null).verdict);
     }
 
     @Test

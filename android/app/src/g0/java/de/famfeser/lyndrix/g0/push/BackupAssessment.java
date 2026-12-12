@@ -25,6 +25,10 @@ public final class BackupAssessment {
         public Boolean cloudCredentialBackedUp;
         public Boolean transferCredentialBackedUp;
         public Boolean legacyCredentialBackedUp;
+        /** The push item's own preferences (subscription keys of the harness) are in the backup: they must not be. */
+        public Boolean cloudPushPrefsBackedUp;
+        public Boolean transferPushPrefsBackedUp;
+        public Boolean legacyPushPrefsBackedUp;
         public Boolean cloudCanaryBackedUp;
         public Boolean transferCanaryBackedUp;
         public Boolean keyNonExportable;
@@ -68,35 +72,45 @@ public final class BackupAssessment {
         out.add(new Measurement("criterion.pass", "decrypt fails, re-enroll works; no presence key survives (design)"));
         out.add(new Measurement("criterion.standard_run_cannot_prove", "that the operating system leaves the "
                 + "credential file out of a real backup, and what a restore on another phone brings back"));
-        if (s == null) {
+        if (s == null && r == null) {
             return new Result(Verdict.NOT_RUN, "the standard checks have not run yet", out);
         }
-        List<String> problems = new ArrayList<>();
-        List<String> open = new ArrayList<>();
-        check(problems, open, "rules: credential file excluded from cloud backup", s.cloudCredentialBackedUp, false);
-        check(problems, open, "rules: credential file excluded from device transfer", s.transferCredentialBackedUp, false);
-        check(problems, open, "rules: credential file excluded from legacy full backup (before Android 12)",
-                s.legacyCredentialBackedUp, false);
-        check(problems, open, "rules: canary file kept in cloud backup (proves the rules are not just exclude-all)",
-                s.cloudCanaryBackedUp, true);
-        check(problems, open, "rules: canary file kept in device transfer", s.transferCanaryBackedUp, true);
-        check(problems, open, "keystore key cannot be exported", s.keyNonExportable, true);
-        check(problems, open, "credential decrypts with its keystore key", s.decryptWithKeyOk, true);
-        check(problems, open, "credential file does not decrypt without the key", s.decryptWithoutKeyFails, true);
-        check(problems, open, "re-enrollment after the key was lost works", s.reenrollOk, true);
-        if (s.presenceKeyInKeystoreOnly != null && !s.presenceKeyInKeystoreOnly) {
-            problems.add("the presence key exists but is not a keystore entry");
-        }
-        out.add(new Measurement("standard.allow_backup", String.valueOf(s.allowBackup)));
-        out.add(new Measurement("standard.presence_key", s.presenceKeyInKeystoreOnly == null ? "not present on this "
-                + "phone (run G0-13 step 1b to create it)" : s.presenceKeyInKeystoreOnly ? "keystore entry only"
-                : "NOT a keystore entry"));
-        if (!problems.isEmpty()) {
-            return new Result(Verdict.FAIL, "standard checks: " + join(problems) + "; design fallback: adjust the "
-                    + "backup rules", out);
-        }
-        if (!open.isEmpty()) {
-            return new Result(Verdict.NOT_RUN, "standard checks not complete: " + join(open), out);
+        if (s == null) {
+            // A restored install has no standard-run facts by construction (the results are not in the backup and
+            // the checklist forbids the standard run there): the restore evidence alone decides.
+            out.add(new Measurement("standard.run", "not run on this install (belongs to the old phone's report)"));
+        } else {
+            List<String> problems = new ArrayList<>();
+            List<String> open = new ArrayList<>();
+            check(problems, open, "rules: credential file excluded from cloud backup", s.cloudCredentialBackedUp, false);
+            check(problems, open, "rules: credential file excluded from device transfer", s.transferCredentialBackedUp, false);
+            check(problems, open, "rules: credential file excluded from legacy full backup (before Android 12)",
+                    s.legacyCredentialBackedUp, false);
+            check(problems, open, "rules: the push preferences (shared preferences g0_push, with the harness subscription "
+                + "keys) kept out of cloud backup", s.cloudPushPrefsBackedUp, false);
+            check(problems, open, "rules: the push preferences kept out of device transfer", s.transferPushPrefsBackedUp, false);
+            check(problems, open, "rules: the push preferences kept out of legacy full backup", s.legacyPushPrefsBackedUp, false);
+            check(problems, open, "rules: canary file kept in cloud backup (proves the rules are not just exclude-all)",
+                    s.cloudCanaryBackedUp, true);
+            check(problems, open, "rules: canary file kept in device transfer", s.transferCanaryBackedUp, true);
+            check(problems, open, "keystore key cannot be exported", s.keyNonExportable, true);
+            check(problems, open, "credential decrypts with its keystore key", s.decryptWithKeyOk, true);
+            check(problems, open, "credential file does not decrypt without the key", s.decryptWithoutKeyFails, true);
+            check(problems, open, "re-enrollment after the key was lost works", s.reenrollOk, true);
+            if (s.presenceKeyInKeystoreOnly != null && !s.presenceKeyInKeystoreOnly) {
+                problems.add("the presence key exists but is not a keystore entry");
+            }
+            out.add(new Measurement("standard.allow_backup", String.valueOf(s.allowBackup)));
+            out.add(new Measurement("standard.presence_key", s.presenceKeyInKeystoreOnly == null ? "not present on this "
+                    + "phone (run G0-13 step 1b to create it)" : s.presenceKeyInKeystoreOnly ? "keystore entry only"
+                    : "NOT a keystore entry"));
+            if (!problems.isEmpty()) {
+                return new Result(Verdict.FAIL, "standard checks: " + join(problems) + "; design fallback: adjust the "
+                        + "backup rules", out);
+            }
+            if (!open.isEmpty()) {
+                return new Result(Verdict.NOT_RUN, "standard checks not complete: " + join(open), out);
+            }
         }
         if (r == null) {
             return new Result(Verdict.CHANGED, "partial: the standard checks pass (rules, file location, keystore "
@@ -115,8 +129,8 @@ public final class BackupAssessment {
         List<String> rp = new ArrayList<>();
         if (!r.canaryFromOtherInstall) {
             return new Result(Verdict.CHANGED, "partial: no restore observed on this install (the canary file of "
-                    + "an earlier install did not come back), so an absent credential proves nothing; the standard "
-                    + "checks pass", out);
+                    + "an earlier install did not come back), so an absent credential proves nothing"
+                    + (s == null ? "; the standard checks have not run on this install" : "; the standard checks pass"), out);
         }
         if (r.credentialFilePresent) {
             rp.add("the credential file came back with the restore");
@@ -144,7 +158,7 @@ public final class BackupAssessment {
         }
         return new Result(Verdict.PASS, "after a real restore: the credential file and the keystore key are gone, no "
                 + "presence key survived, a restored encrypted control file fails to decrypt, and re-enrollment "
-                + "works (plus the standard checks)", out);
+                + "works" + (s == null ? " (the standard checks belong to the old phone's report)" : " (plus the standard checks)"), out);
     }
 
     private static void check(List<String> problems, List<String> open, String what, Boolean value, boolean wanted) {
