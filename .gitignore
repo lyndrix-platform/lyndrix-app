@@ -13,6 +13,8 @@ __pycache__/
 # Signing material — never commit. CI restores android.keystore from ANDROID_KEYSTORE_BASE64.
 android.keystore
 *.keystore
+# Exception: the public, test-only signing key of the g0 device-test flavor (see android/app/src/g0/TEST-KEYSTORE.txt).
+!android/app/src/g0/g0-test-only.keystore
 *.jks
 keystore-credentials.txt
 

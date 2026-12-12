@@ -102,7 +102,10 @@ Useful flavored Gradle tasks: `assembleProdDebug`, `assembleDevRelease`, `bundle
 
 `.github/workflows/pr-build.yml` runs on pull requests and on pushes to `test/**`: debug APKs of all
 three flavors, `test{Prod,Dev,G0}DebugUnitTest`, `lint{Prod,Dev,G0}Debug`, and uploads the g0 debug APK
-(`lyndrix-g0-debug-apk`). No secrets; `contents: read` only.
+(`lyndrix-g0-debug-apk`). No secrets; `contents: read` only. The g0 flavor is signed with the fixed, public
+test-only keystore `android/app/src/g0/g0-test-only.keystore` (never for prod/dev) so a newer build installs
+over an older one; the workflow checks that signer, that the APK has no INTERNET permission and
+`allowBackup=false`, and passes the branch head as `G0_COMMIT`.
 
 ## Release (CI / tag-driven)
 

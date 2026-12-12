@@ -34,6 +34,17 @@ android {
     }
 
     signingConfigs {
+        // TEST ONLY. Fixed, public key for the g0 device-test flavor, so that a newer g0 build installs over
+        // an older one and keeps its stored results and keystore key (a debug key generated per CI run would
+        // force an uninstall, which deletes both). The passwords are public on purpose; this key signs
+        // nothing but the g0 test harness and is never used for prod or dev. See src/g0/TEST-KEYSTORE.txt.
+        g0test {
+            storeFile file("src/g0/g0-test-only.keystore")
+            storeType "pkcs12"
+            storePassword "g0-test-only"
+            keyAlias "g0test"
+            keyPassword "g0-test-only"
+        }
         release {
             if (hasReleaseSigning) {
                 storeFile file(keystorePath)
@@ -68,8 +79,10 @@ android {
             applicationIdSuffix ".g0"
             versionNameSuffix "-g0"
             buildConfigField "String", "DEFAULT_SERVER_URL", '"https://g0.invalid"'
-            // Identifies the exact build in exported reports (set by CI, "local" otherwise).
-            buildConfigField "String", "G0_COMMIT", '"' + (System.getenv("GITHUB_SHA") ?: "local") + '"'
+            // Identifies the exact build in exported reports. CI passes the head commit of the tested branch in
+            // G0_COMMIT (GITHUB_SHA of a pull_request run is a merge commit, not the branch head); "local" otherwise.
+            buildConfigField "String", "G0_COMMIT", '"' + (System.getenv("G0_COMMIT") ?: System.getenv("GITHUB_SHA") ?: "local") + '"'
+            signingConfig signingConfigs.g0test
         }
     }
 

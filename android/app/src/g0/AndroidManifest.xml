@@ -24,7 +24,17 @@
         </intent>
     </queries>
 
-    <application>
+    <!--
+      Nothing in this build uses the network (the harness has no server, no WebView and no HTTP call), so the
+      permission inherited from the shell manifest is removed: "nothing leaves the phone" is then a property of
+      the APK. Backup is switched off too, so results and the attestation chain never reach a cloud backup.
+      CI checks the merged manifest for both.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <application
+        android:allowBackup="false"
+        tools:replace="android:allowBackup">
 
         <!-- The harness has no WebView and no server: drop the shell launcher. -->
         <activity android:name=".MainActivity" tools:node="remove" />
