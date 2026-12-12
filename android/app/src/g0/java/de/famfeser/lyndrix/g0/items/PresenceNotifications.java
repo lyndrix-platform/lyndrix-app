@@ -1,14 +1,19 @@
 package de.famfeser.lyndrix.g0.items;
 
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import de.famfeser.lyndrix.g0.G0Store;
+import de.famfeser.lyndrix.g0.crypto.PresenceAssessment;
+import de.famfeser.lyndrix.g0.report.ItemRecord;
 
 /**
  * The notification with an action that opens the confirmation prompt (G0-13). Two variants differ only
@@ -28,8 +33,14 @@ final class PresenceNotifications {
         return "B".equals(variant) ? PresencePromptLockedActivity.class : PresencePromptActivity.class;
     }
 
-    /** @return false when notifications are switched off for the app */
-    static boolean post(Context ctx, String variant) {
+    /**
+     * Posts the notification and records the phone's state at post time into the G0-13 record, so the
+     * "locked" case is proven by a measurement and not by the tester's note. The variant's earlier
+     * notif.* results are dropped first: one variant always holds exactly one run.
+     *
+     * @return false when notifications are switched off for the app
+     */
+    static boolean post(Context ctx, String variant, String via) {
         NotificationManagerCompat nm = NotificationManagerCompat.from(ctx);
         if (!nm.areNotificationsEnabled()) {
             return false;
@@ -57,7 +68,25 @@ final class PresenceNotifications {
         } catch (SecurityException e) {
             return false; // POST_NOTIFICATIONS not granted
         }
+        recordPostState(ctx, variant, via);
         return true;
+    }
+
+    private static void recordPostState(Context ctx, String variant, String via) {
+        G0Store store = G0Store.get(ctx);
+        ItemRecord rec = store.record("G0-13");
+        String p = "notif." + variant + ".";
+        long now = System.currentTimeMillis();
+        rec.removePrefix(p, now);
+        KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        rec.put(p + "posted_at_epoch_ms", String.valueOf(now), now);
+        rec.put(p + "posted_via", via, now);
+        rec.put(p + PresenceAssessment.POSTED_DEVICE_LOCKED, String.valueOf(km != null && km.isDeviceLocked()), now);
+        rec.put(p + "posted_keyguard_locked", String.valueOf(km != null && km.isKeyguardLocked()), now);
+        rec.put(p + "posted_interactive", String.valueOf(pm != null && pm.isInteractive()), now);
+        Presence13Item.reevaluate(rec, now);
+        store.save(rec);
     }
 
     /** Posts the notification after a delay through the alarm service, so the phone can be locked meanwhile. */

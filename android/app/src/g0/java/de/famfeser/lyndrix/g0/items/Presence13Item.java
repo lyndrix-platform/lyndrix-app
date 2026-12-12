@@ -34,46 +34,57 @@ final class Presence13Item extends G0Item {
 
     @Override
     public String description() {
-        return "Design: an EC P-256 signing key in the Android keystore that needs a user authentication for "
-                + "every use (biometric strong or device credential, no validity window), signed through "
-                + "BiometricPrompt with a CryptoObject; the prompt must open from a notification action; record "
-                + "what happens when a fingerprint is added or the screen lock removed, whether StrongBox is "
-                + "used, and the attestation chain.\n\n"
-                + "Measured here: key properties as the keystore reports them, the security level actually "
-                + "granted, whether a signature verifies with the public key after the prompt, that signing "
-                + "without authentication and a second signing right after an authentication are refused, the "
-                + "exact canonical bytes signed, the attestation chain (length, security levels, whether the "
-                + "challenge is echoed), and what a notification action does on an unlocked and a locked phone "
-                + "(variant A: ordinary activity, variant B: allowed over the keyguard).";
+        return "Design (ADR-0014): an EC P-256 signing key in the Android keystore that needs a user authentication "
+                + "for every use (biometric strong or device credential, no validity window), signed through "
+                + "BiometricPrompt with a CryptoObject; the prompt must open from a notification action, also "
+                + "while the phone is locked; record what happens when a fingerprint is added or the screen lock "
+                + "removed, whether StrongBox is used, and the attestation chain.\n\n"
+                + "Pass needs all of: a hardware-backed key (TEE or StrongBox, recorded which) whose per-use "
+                + "authentication is enforced by the hardware; an attestation chain of at least two certificates "
+                + "with the challenge echoed; signing without authentication refused BECAUSE the user is not "
+                + "authenticated (a missing or invalidated key does not count); at least one verified signature "
+                + "through the prompt; and at least one prompt started from a notification that was posted while "
+                + "the phone was locked (lock state recorded when posted and when signing). Anything missing "
+                + "gives not run, changed or fail, with the reasons listed.";
     }
 
     @Override
     public String steps() {
         return "Preparation: a screen lock (PIN, pattern or password) and at least one fingerprint or face "
                 + "must be set on the phone. Allow notifications for this app when asked.\n\n"
-                + "1. \"Inspect\", then \"Generate key\". Read the security level and StrongBox lines.\n"
-                + "2. \"Sign with the prompt\": authenticate. Then \"Sign without authentication\": must be refused.\n"
-                + "3. \"Record attestation chain\".\n"
-                + "4. Notification, unlocked phone: tap \"Notification A now\", pull down the shade, tap the "
-                + "action, authenticate. Repeat with \"Notification B now\".\n"
-                + "5. Notification, locked phone: tap \"Notification A in 20 s\", lock the phone at once, wait. "
-                + "When the notification shows on the lock screen, tap its action. Write into the notes what you "
-                + "saw and had to do (unlock first? one prompt or two? did the app screen show?). Repeat with B.\n"
-                + "6. New fingerprint: go to the phone's settings, add a fingerprint, come back, tap \"Check the "
-                + "key\", note the line it records. Then try \"Sign with the prompt\" again. If the key was "
-                + "invalidated, generate it again (step 1).\n"
-                + "7. Screen lock removal: generate the key, remove the screen lock in settings (set it to "
-                + "\"None\"/\"Swipe\"), come back, tap \"Check the key\". Set the lock again afterwards.\n"
-                + "8. Set the result. In the notes: which of the steps above you ran and anything unexpected.";
+                + "Standard run:\n"
+                + "1. Tap \"1a. Inspect\", then \"1b. Generate key\". Read the security level and StrongBox lines.\n"
+                + "2. Tap \"2a. Sign with the prompt\" and authenticate. Then tap \"2b. Sign without authentication\": "
+                + "it must say refused because the user is not authenticated (\"inconclusive\" means the test did not "
+                + "prove anything: generate the key and run it again).\n"
+                + "3. Tap \"3. Record attestation chain\".\n"
+                + "4. Phone unlocked: tap \"4a. Notification A now\", pull down the shade, tap the action and "
+                + "authenticate. Repeat with \"4b\" (variant B).\n"
+                + "5. Phone LOCKED (required for a pass): tap \"5a. Notification A in 20 s\", press the side key to "
+                + "lock the phone at once and wait. When the notification shows on the lock screen, tap its action. "
+                + "Write into the notes what you saw and had to do (unlock first? one prompt or two? which screen?). "
+                + "Repeat with \"5b\". The run only counts if the app recorded the phone as locked when the "
+                + "notification was posted.\n"
+                + "6. New fingerprint (changes your phone's security, read the warning in docs/g0/CHECKLIST.md first): "
+                + "add one more fingerprint in the settings, come back, tap \"6/7. Check the key\", then \"2a\" again. "
+                + "Remove the extra fingerprint afterwards.\n"
+                + "7. OPTIONAL, do not run on a phone in daily use: removing the screen lock deletes fingerprints, "
+                + "payment cards, Secure Folder content and the authentication-bound keys of other apps. Skip it "
+                + "and leave this step as not run.\n"
+                + "8. Set the result. In the notes: which steps you ran and anything unexpected.";
     }
 
     @Override
     public String limits() {
         return "Attestation is recorded, not verified against Google's trust anchors: the report holds the chain "
                 + "and the root's fingerprint for the server side to check. The harness does not prove that the "
-                + "private key is non-exportable beyond what the keystore reports. Invalidation after a new "
-                + "fingerprint or lock removal depends on what you do in the settings and is recorded as what "
-                + "the phone answered, on this one phone and OS build.";
+                + "private key is non-exportable beyond what the keystore reports. The key is generated with "
+                + "setInvalidatedByBiometricEnrollment(true) (ADR-0014 leaves this open); the false variant, which "
+                + "may behave differently when the device credential is allowed, is not tested, and "
+                + "setUnlockedDeviceRequired is not set on purpose (it would contradict signing from the lock "
+                + "screen). Invalidation after a new fingerprint or lock removal is recorded as what the phone "
+                + "answered, on this one phone and OS build. The presence_key_registration proof and the "
+                + "presence_key_replace payloads are not part of this build.";
     }
 
     @Override
@@ -88,10 +99,24 @@ final class Presence13Item extends G0Item {
                 action("4b. Notification B now", h -> notifyNow(h, "B")),
                 action("5a. Notification A in 20 s (lock the phone now)", h -> notifyLater(h, "A")),
                 action("5b. Notification B in 20 s (lock the phone now)", h -> notifyLater(h, "B")),
-                action("6/7. Check the key (after a new fingerprint or lock removal)", this::checkKey));
+                action("6/7. Check the key (after step 6 or the optional step 7)", this::checkKey));
     }
 
+    /** Result prefixes that belong to one generated key; a new key must not inherit any of them. */
+    private static final String[] PER_KEY_PREFIXES = {"sign.", "unauth.", "notif.", "attestation.", "keyinfo.", "key."};
+
     private void generate(ItemHost host) {
+        // Results of the earlier key must not keep a verdict alive for the new one: keep a one-line summary, drop the rest.
+        Map<String, String> old = asMap(host.record());
+        if (old.containsKey(PresenceAssessment.KEY_GENERATED)) {
+            int n = 1;
+            while (old.containsKey("previous_key." + n + ".summary")) {
+                n++;
+            }
+            host.put("previous_key." + n + ".summary", summaryOf(old));
+        }
+        host.removePrefixes(PER_KEY_PREFIXES);
+        host.resetSuggestion();
         host.putAll(PresenceKey.environment(host.activity()));
         host.putAll(PresenceKey.generate(host.activity()));
         evaluate(host);
@@ -110,9 +135,33 @@ final class Presence13Item extends G0Item {
         PresenceKey.SignOutcome o = PresenceKey.signWithoutAuthentication(
                 new PresenceKey.Statement(new java.security.SecureRandom(), "approve"));
         host.put("unauth.result", o.signed ? "SIGNED without authentication (unexpected)" : o.failure);
-        host.put("unauth.refused", String.valueOf(!o.signed));
-        host.status(o.signed ? "unexpected: signed without authentication" : "refused, as required");
+        host.put("unauth.exception_class", o.exceptionClass);
+        host.put("unauth.exception_message", o.exceptionMessage);
+        host.put("unauth.refused", o.unauth.value());
+        switch (o.unauth) {
+            case REFUSED_NOT_AUTHENTICATED:
+                host.status("refused because the user is not authenticated, as required");
+                break;
+            case SIGNED:
+                host.status("unexpected: signed without authentication");
+                break;
+            default:
+                host.status("inconclusive: " + o.failure);
+                break;
+        }
         evaluate(host);
+    }
+
+    private static String summaryOf(Map<String, String> m) {
+        StringBuilder sb = new StringBuilder("discarded when a new key was generated:");
+        for (String k : new String[] {"key.hardware_backing", "keyinfo.security_level", "sign.verified",
+            "unauth.refused", "sign.second_use_refused", "attestation.chain_length", "notif.A.verified",
+            "notif.B.verified", "notif.A.posted_device_locked", "notif.B.posted_device_locked"}) {
+            if (m.containsKey(k)) {
+                sb.append(' ').append(k).append('=').append(m.get(k)).append(';');
+            }
+        }
+        return sb.toString();
     }
 
     private void checkKey(ItemHost host) {
@@ -198,7 +247,7 @@ final class Presence13Item extends G0Item {
 
     private void notifyNow(ItemHost host, String variant) {
         withNotificationPermission(host, () -> {
-            boolean ok = PresenceNotifications.post(host.activity(), variant);
+            boolean ok = PresenceNotifications.post(host.activity(), variant, "posted directly from the screen");
             host.status(ok ? "notification " + variant + " posted: open the shade and tap its action"
                     : "notifications are switched off for this app");
             if (!ok) {

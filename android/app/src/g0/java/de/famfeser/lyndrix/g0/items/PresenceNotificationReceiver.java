@@ -10,6 +10,6 @@ public final class PresenceNotificationReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String variant = intent.getStringExtra(PresenceNotifications.EXTRA_VARIANT);
-        PresenceNotifications.post(context, "B".equals(variant) ? "B" : "A");
+        PresenceNotifications.post(context, "B".equals(variant) ? "B" : "A", "posted by the alarm receiver after the delay");
     }
 }

@@ -18,6 +18,7 @@ import de.famfeser.lyndrix.g0.crypto.CryptoHarness;
 import de.famfeser.lyndrix.g0.crypto.Hex;
 import de.famfeser.lyndrix.g0.crypto.P256;
 import de.famfeser.lyndrix.g0.crypto.PresenceStatements;
+import de.famfeser.lyndrix.g0.crypto.UnauthenticatedUse;
 import de.famfeser.lyndrix.g0.report.ItemRecord.Measurement;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -139,6 +140,9 @@ final class PresenceKey {
                         .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                         .setDigests(KeyProperties.DIGEST_SHA256)
                         .setUserAuthenticationRequired(true)
+                        // ADR-0014 leaves this open "depending on G0-13": set explicitly (it is also the platform
+                        // default) so the report says what was asked. The "false" variant is not tested here.
+                        .setInvalidatedByBiometricEnrollment(true)
                         // Timeout 0: every use needs its own authentication, no validity window.
                         .setUserAuthenticationParameters(0,
                                 KeyProperties.AUTH_BIOMETRIC_STRONG | KeyProperties.AUTH_DEVICE_CREDENTIAL);
@@ -184,21 +188,39 @@ final class PresenceKey {
                     String.valueOf(info.getUserAuthenticationValidityDurationSeconds())));
             if (Build.VERSION.SDK_INT >= 24) {
                 out.add(new Measurement("keyinfo.invalidated_by_biometric_enrollment",
-                        String.valueOf(info.isInvalidatedByBiometricEnrollment())));
+                        info.isInvalidatedByBiometricEnrollment() + " (the setting as requested; what the phone does "
+                                + "after a new fingerprint is the key_check lines)"));
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 out.add(new Measurement("keyinfo.authentication_type_mask", String.valueOf(info.getUserAuthenticationType())
                         + " (1 = device credential, 2 = biometric)"));
             }
             if (Build.VERSION.SDK_INT >= 31) {
-                out.add(new Measurement("keyinfo.security_level", securityLevelName(info.getSecurityLevel())));
+                String level = securityLevelName(info.getSecurityLevel());
+                out.add(new Measurement("keyinfo.security_level", level));
+                out.add(new Measurement("key.hardware_backing", backingName(level)));
             } else {
                 out.add(new Measurement("keyinfo.inside_secure_hardware", String.valueOf(info.isInsideSecureHardware())));
+                out.add(new Measurement("key.hardware_backing", info.isInsideSecureHardware()
+                        ? "hardware (TEE or StrongBox; not distinguishable below API 31)" : "SOFTWARE"));
             }
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
             out.add(new Measurement("keyinfo.error", e.toString()));
         }
         return out;
+    }
+
+    private static String backingName(String level) {
+        switch (level) {
+            case "STRONGBOX":
+                return "StrongBox";
+            case "TRUSTED_ENVIRONMENT":
+                return "TEE (trusted execution environment, not StrongBox)";
+            case "SOFTWARE":
+                return "SOFTWARE";
+            default:
+                return level;
+        }
     }
 
     private static String securityLevelName(int level) {
@@ -285,7 +307,12 @@ final class PresenceKey {
         boolean verified;
         boolean otherDecisionRejected;
         String secondUseWithoutPrompt = "";
-        boolean secondUseRefused;
+        /** Second use right after an authentication; REFUSED_NOT_AUTHENTICATED is the expected value. */
+        UnauthenticatedUse.Outcome secondUse = UnauthenticatedUse.Outcome.INCONCLUSIVE;
+        /** Result of the attempt without any authentication (signWithoutAuthentication only). */
+        UnauthenticatedUse.Outcome unauth = UnauthenticatedUse.Outcome.INCONCLUSIVE;
+        String exceptionClass = "";
+        String exceptionMessage = "";
     }
 
     interface SignCallback {
@@ -333,7 +360,7 @@ final class PresenceKey {
                         }
                         // The authentication is spent: a second use right away must be refused.
                         SignOutcome again = signWithoutAuthentication(st);
-                        out.secondUseRefused = !again.signed;
+                        out.secondUse = again.unauth;
                         out.secondUseWithoutPrompt = again.signed ? "SIGNED without a prompt (unexpected)" : again.failure;
                         callback.done(st, out);
                     }
@@ -364,16 +391,58 @@ final class PresenceKey {
         }
     }
 
-    /** Tries to sign with no authentication at all; the design needs this to fail. */
+    /**
+     * Why the key cannot serve as the subject of the negative test, or null when it can: the alias must
+     * exist, the key must be readable and it must really require user authentication. Only then does a
+     * refusal mean anything.
+     */
+    static String keyNotReady() {
+        try {
+            KeyStore ks = keyStore();
+            if (!ks.containsAlias(ALIAS)) {
+                return "no key under alias " + ALIAS + " (generate it first)";
+            }
+            PrivateKey pk = (PrivateKey) ks.getKey(ALIAS, null);
+            if (pk == null) {
+                return "key not readable";
+            }
+            KeyInfo info = KeyFactory.getInstance(pk.getAlgorithm(), PROVIDER).getKeySpec(pk, KeyInfo.class);
+            if (!info.isUserAuthenticationRequired()) {
+                return "the key does not require user authentication";
+            }
+            return null;
+        } catch (KeyPermanentlyInvalidatedException e) {
+            return "key permanently invalidated: generate it again";
+        } catch (GeneralSecurityException | IOException | RuntimeException e) {
+            return "key check failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+    }
+
+    /**
+     * Tries to sign with no authentication at all; the design needs this to be refused because the user
+     * is not authenticated. Any other failure (no key, invalidated key, provider error) is "inconclusive".
+     */
     static SignOutcome signWithoutAuthentication(Statement st) {
         SignOutcome out = new SignOutcome();
+        String notReady = keyNotReady();
+        if (notReady != null) {
+            out.unauth = UnauthenticatedUse.Outcome.INCONCLUSIVE;
+            out.failure = "inconclusive, no valid key: " + notReady;
+            return out;
+        }
         try {
             Signature s = initSign();
             s.update(st.bytes);
             out.signature = s.sign();
             out.signed = true;
+            out.unauth = UnauthenticatedUse.Outcome.SIGNED;
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
-            out.failure = "refused: " + e.getClass().getName() + ": " + e.getMessage();
+            out.exceptionClass = e.getClass().getName();
+            out.exceptionMessage = String.valueOf(e.getMessage());
+            out.unauth = UnauthenticatedUse.classify(e);
+            out.failure = (out.unauth == UnauthenticatedUse.Outcome.REFUSED_NOT_AUTHENTICATED
+                    ? "refused, user not authenticated: " : "inconclusive, refused for another reason: ")
+                    + out.exceptionClass + ": " + out.exceptionMessage;
         }
         return out;
     }
@@ -430,7 +499,7 @@ final class PresenceKey {
                 m.add(new Measurement(prefix + "public_point_hex", "unavailable: " + e));
             }
             m.add(new Measurement(prefix + "second_use_without_prompt", o.secondUseWithoutPrompt));
-            m.add(new Measurement(prefix + "second_use_refused", String.valueOf(o.secondUseRefused)));
+            m.add(new Measurement(prefix + "second_use_refused", o.secondUse.value()));
         }
         return m;
     }

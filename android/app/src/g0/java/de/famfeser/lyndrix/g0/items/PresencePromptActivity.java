@@ -75,6 +75,19 @@ public class PresencePromptActivity extends AppCompatActivity {
         KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         rec.put(p + "activity_started_at_epoch_ms", String.valueOf(now), now);
+        String posted = null;
+        for (Measurement m : rec.measurements()) {
+            if (m.key.equals(p + "posted_at_epoch_ms")) {
+                posted = m.value;
+            }
+        }
+        if (posted != null) {
+            try {
+                rec.put(p + "post_to_prompt_ms", String.valueOf(now - Long.parseLong(posted)), now);
+            } catch (NumberFormatException ignored) {
+                // no usable post time recorded
+            }
+        }
         rec.put(p + "keyguard_locked_at_start", String.valueOf(km.isKeyguardLocked()), now);
         rec.put(p + "device_locked_at_start", String.valueOf(km.isDeviceLocked()), now);
         rec.put(p + "screen_interactive_at_start", String.valueOf(pm.isInteractive()), now);
@@ -82,6 +95,9 @@ public class PresencePromptActivity extends AppCompatActivity {
         PresenceKey.signWithPrompt(this, "Confirm approval (variant " + variant() + ")", (st, outcome) -> {
             ItemRecord r = G0Store.get(this).record("G0-13");
             long t = System.currentTimeMillis();
+            KeyguardManager km2 = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            r.put(p + "device_locked_at_signing", String.valueOf(km2.isDeviceLocked()), t);
+            r.put(p + "keyguard_locked_at_signing", String.valueOf(km2.isKeyguardLocked()), t);
             List<Measurement> ms = PresenceKey.describe(p, st, outcome);
             for (Measurement m : ms) {
                 r.put(m.key, m.value, t);
