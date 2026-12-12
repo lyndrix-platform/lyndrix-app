@@ -38,7 +38,7 @@ public class ReportWriterTest {
     @Test
     public void jsonCarriesEveryRequiredField() {
         String json = ReportWriter.toJson(sample());
-        assertTrue(json, json.contains("\"report_version\": 1"));
+        assertTrue(json, json.contains("\"report_version\": 2"));
         assertTrue(json.contains("\"model\": \"Test \\\"Phone\\\"\""));
         assertTrue(json.contains("\"id\": \"G0-7\""));
         assertTrue(json.contains("\"result\": \"pass\""));
@@ -51,12 +51,34 @@ public class ReportWriterTest {
     @Test
     public void markdownHasSummaryTableNotesAndFencedLongValues() {
         String md = ReportWriter.toMarkdown(sample());
-        assertTrue(md.contains("| G0-7 Crypto | pass | 2023-11-14T22:13:20Z |"));
-        assertTrue(md.contains("| G0-1 Push | not in this build |  |"));
+        assertTrue(md, md.contains("| G0-7 Crypto | pass |  | 2023-11-14T22:13:20Z |"));
+        assertTrue(md.contains("| G0-1 Push | not in this build |  |  |"));
         assertTrue(md.contains("| check.one | ok |"));
         assertTrue(md.contains("vector:\n\n```\nline1\nline2\n```"));
         assertTrue(md.contains("> first\n> second | pipe"));
         assertTrue(md.contains("| model | Test \"Phone\" |"));
+    }
+
+    @Test
+    public void anOverrideIsVisibleInJsonAndMarkdown() {
+        ItemRecord r = new ItemRecord("G0-13", "Keystore");
+        Suggestions.apply(r, Verdict.FAIL, "key signed without authentication", 1_700_000_000_000L);
+        Suggestions.choose(r, Verdict.PASS, "retest on the second phone showed it refused", 1_700_000_000_000L);
+        List<ItemRecord> items = new ArrayList<>();
+        items.add(r);
+        ReportWriter.Snapshot s = new ReportWriter.Snapshot(1_700_000_000_000L, new LinkedHashMap<String, String>(),
+                new LinkedHashMap<String, String>(), items);
+        String json = ReportWriter.toJson(s);
+        assertTrue(json, json.contains("\"result\": \"pass\""));
+        assertTrue(json.contains("\"result_source\": \"tester\""));
+        assertTrue(json.contains("\"suggested_result\": \"fail\""));
+        assertTrue(json.contains("\"tester_overrides_suggestion\": true"));
+        assertTrue(json.contains("\"override_note\": \"retest on the second phone showed it refused\""));
+        String md = ReportWriter.toMarkdown(s);
+        assertTrue(md, md.contains("pass (tester overrides fail)"));
+        assertTrue(md.contains("**Tester override:**"));
+        assertTrue(md.contains("retest on the second phone showed it refused"));
+        assertTrue(md.contains("Measured suggestion: **fail**"));
     }
 
     @Test

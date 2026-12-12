@@ -1,30 +1,86 @@
 package de.famfeser.lyndrix.g0.report;
 
 /**
- * Applies a test's suggested result to an item. The tester's choice wins: the verdict follows the
- * suggestion only while it is still "not run" or equals the previous suggestion.
+ * Keeps the measured suggestion and the tester's verdict apart. A test only ever <em>proposes</em> a
+ * result; the tester may choose another one, but then the report says so: the verdict stays next to
+ * the last suggestion, flagged as an override with a mandatory reason.
  */
 public final class Suggestions {
 
-    public static final String KEY = "suggested_result";
-    public static final String KEY_BECAUSE = "suggested_because";
+    public static final String SOURCE_SUGGESTED = "suggested";
+    public static final String SOURCE_TESTER = "tester";
 
     private Suggestions() {
     }
 
+    /**
+     * Stores a new suggestion. The verdict follows it unless the tester has chosen a different verdict
+     * on purpose (source "tester"); a tester verdict is never overwritten.
+     */
     public static void apply(ItemRecord r, Verdict suggested, String because, long nowMillis) {
-        String previous = null;
-        for (ItemRecord.Measurement m : r.measurements()) {
-            if (m.key.equals(KEY)) {
-                previous = m.value;
-            }
-        }
-        boolean follows = r.verdict() == Verdict.NOT_RUN
-                || (previous != null && previous.equals(r.verdict().label()));
-        r.put(KEY, suggested.label(), nowMillis);
-        r.put(KEY_BECAUSE, because, nowMillis);
-        if (follows) {
+        boolean testerOwns = SOURCE_TESTER.equals(r.resultSource()) && r.verdict() != Verdict.NOT_RUN;
+        String note = r.overrideNote();
+        String source = r.resultSource();
+        if (!testerOwns) {
             r.setVerdict(suggested, nowMillis);
+            source = SOURCE_SUGGESTED;
+            note = "";
         }
+        r.setDecisionState(suggested, because, source, note);
+    }
+
+    /** True if the tester's verdict differs from what the measurements suggested. */
+    public static boolean overridesSuggestion(ItemRecord r) {
+        return SOURCE_TESTER.equals(r.resultSource())
+                && r.suggested() != null
+                && r.verdict() != Verdict.NOT_RUN
+                && r.verdict() != r.suggested();
+    }
+
+    /** Whether choosing {@code v} now needs a reason (it contradicts the suggestion). */
+    public static boolean needsOverrideNote(ItemRecord r, Verdict v) {
+        return r.suggested() != null && v != Verdict.NOT_RUN && v != r.suggested();
+    }
+
+    /**
+     * The tester chooses a verdict. A choice that contradicts the suggestion is accepted only with a
+     * non-blank note; it is then recorded as an override. Returns false (and changes nothing) otherwise.
+     */
+    public static boolean choose(ItemRecord r, Verdict v, String note, long nowMillis) {
+        boolean needs = needsOverrideNote(r, v);
+        String trimmed = note == null ? "" : note.trim();
+        if (needs && trimmed.isEmpty()) {
+            return false;
+        }
+        r.setVerdict(v, nowMillis);
+        if (needs) {
+            r.setDecisionState(r.suggested(), r.suggestedBecause(), SOURCE_TESTER, trimmed);
+        } else if (v == Verdict.NOT_RUN) {
+            r.setDecisionState(r.suggested(), r.suggestedBecause(), "", "");
+        } else {
+            r.setDecisionState(r.suggested(), r.suggestedBecause(),
+                    r.suggested() == null ? SOURCE_TESTER : SOURCE_SUGGESTED, "");
+        }
+        return true;
+    }
+
+    /** Forgets the suggestion (not the tester's verdict), e.g. because the evidence behind it was discarded. */
+    public static void resetSuggestion(ItemRecord r, long nowMillis) {
+        boolean testerOwns = SOURCE_TESTER.equals(r.resultSource()) && r.verdict() != Verdict.NOT_RUN;
+        if (!testerOwns) {
+            r.setVerdict(Verdict.NOT_RUN, nowMillis);
+            r.setDecisionState(null, "", "", "");
+        } else {
+            r.setDecisionState(null, "", r.resultSource(), r.overrideNote());
+        }
+    }
+
+    /** Short text for lists: the verdict, plus "(overrides fail)" when it contradicts the measurement. */
+    public static String describe(ItemRecord r) {
+        String label = r.verdict().label();
+        if (overridesSuggestion(r)) {
+            return label + " (tester overrides " + r.suggested().label() + ")";
+        }
+        return label;
     }
 }

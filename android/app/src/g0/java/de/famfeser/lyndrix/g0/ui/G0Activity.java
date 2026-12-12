@@ -16,6 +16,7 @@ import de.famfeser.lyndrix.g0.items.G0Item;
 import de.famfeser.lyndrix.g0.items.G0Items;
 import de.famfeser.lyndrix.g0.report.ItemRecord;
 import de.famfeser.lyndrix.g0.report.ReportWriter;
+import de.famfeser.lyndrix.g0.report.Suggestions;
 import de.famfeser.lyndrix.g0.report.Verdict;
 import java.io.File;
 import java.io.IOException;
@@ -74,7 +75,7 @@ public class G0Activity extends AppCompatActivity {
             row.setBackgroundColor(Color.argb(24, 128, 128, 128));
             row.addView(Views.text(this, item.id() + "  " + item.title(), 16, true));
             String when = r.timestampMillis() > 0 ? "  " + ReportWriter.iso(r.timestampMillis()) : "";
-            row.addView(Views.text(this, "Result: " + r.verdict().label()
+            row.addView(Views.text(this, "Result: " + Suggestions.describe(r)
                     + (r.verdict() == Verdict.NOT_IN_BUILD ? "" : "  (" + r.measurements().size() + " measurements)")
                     + when, 13, false));
             row.setOnClickListener(v -> startActivity(new Intent(this, ItemActivity.class)

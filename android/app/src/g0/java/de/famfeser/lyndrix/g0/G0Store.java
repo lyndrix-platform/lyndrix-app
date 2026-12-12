@@ -58,6 +58,10 @@ public final class G0Store {
         e.putString(p + "verdict", r.verdict().jsonName());
         e.putString(p + "notes", r.notes());
         e.putLong(p + "ts", r.timestampMillis());
+        e.putString(p + "suggested", r.suggested() == null ? "" : r.suggested().jsonName());
+        e.putString(p + "suggested_because", r.suggestedBecause());
+        e.putString(p + "source", r.resultSource());
+        e.putString(p + "override_note", r.overrideNote());
         e.putInt(p + "mcount", r.measurements().size());
         for (int i = 0; i < r.measurements().size(); i++) {
             e.putString(p + "m." + i + ".k", r.measurements().get(i).key);
@@ -80,6 +84,10 @@ public final class G0Store {
         }
         r.setNotes(prefs.getString(p + "notes", ""), ts);
         r.setVerdict(Verdict.fromJsonName(prefs.getString(p + "verdict", null)), ts);
+        String sug = prefs.getString(p + "suggested", "");
+        r.setDecisionState(sug.isEmpty() ? null : Verdict.fromJsonName(sug),
+                prefs.getString(p + "suggested_because", ""), prefs.getString(p + "source", ""),
+                prefs.getString(p + "override_note", ""));
         return r;
     }
 }

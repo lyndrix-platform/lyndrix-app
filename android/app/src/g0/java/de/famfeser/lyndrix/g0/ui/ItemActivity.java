@@ -14,6 +14,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -41,6 +42,7 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
     private TextView statusView;
     private TextView measurementsView;
     private TextView resultView;
+    private TextView suggestionView;
     private EditText notes;
     private ItemHost.PermissionResult pendingPermission;
 
@@ -86,6 +88,8 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             root.addView(Views.text(this, "Result", 16, true), Views.matchWrap(this, 12));
             resultView = Views.text(this, "", 14, false);
             root.addView(resultView);
+            suggestionView = Views.text(this, "", 13, false);
+            root.addView(suggestionView);
             LinearLayout choices = new LinearLayout(this);
             choices.setOrientation(LinearLayout.HORIZONTAL);
             choices.setGravity(Gravity.CENTER);
@@ -98,7 +102,7 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             root.addView(Views.text(this, "Measurements", 16, true), Views.matchWrap(this, 12));
             measurementsView = Views.mono(this, "");
             root.addView(measurementsView);
-            root.addView(Views.button(this, "Clear measurements of this item", v -> {
+            root.addView(Views.button(this, "Clear measurements of this item (also resets the result)", v -> {
                 record.clearMeasurements(System.currentTimeMillis());
                 store.save(record);
                 refresh();
@@ -147,13 +151,35 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
 
     private void chooseVerdict(Verdict v) {
         saveNotes();
-        record.setVerdict(v, System.currentTimeMillis());
+        if (Suggestions.needsOverrideNote(record, v)) {
+            // The measurements point elsewhere: allowed, but recorded as an override with a reason.
+            askText("Override: the measurements suggest \"" + record.suggested().label() + "\"",
+                    "Why do you set \"" + v.label() + "\" instead? (required)", text -> {
+                        if (Suggestions.choose(record, v, text, System.currentTimeMillis())) {
+                            store.save(record);
+                            refresh();
+                        }
+                    });
+            return;
+        }
+        Suggestions.choose(record, v, "", System.currentTimeMillis());
         store.save(record);
         refresh();
     }
 
     private void refresh() {
-        resultView.setText("Current: " + record.verdict().label());
+        resultView.setText("Current: " + Suggestions.describe(record));
+        StringBuilder why = new StringBuilder();
+        if (record.suggested() != null) {
+            why.append("Measured suggestion: ").append(record.suggested().label()).append(" (")
+                    .append(record.suggestedBecause()).append(')');
+        } else {
+            why.append("No measured suggestion yet.");
+        }
+        if (Suggestions.overridesSuggestion(record)) {
+            why.append("\nTester override, reason: ").append(record.overrideNote());
+        }
+        suggestionView.setText(why.toString());
         StringBuilder sb = new StringBuilder();
         for (ItemRecord.Measurement m : record.measurements()) {
             sb.append(m.key).append(" = ").append(m.value).append('\n');
@@ -199,6 +225,62 @@ public class ItemActivity extends AppCompatActivity implements ItemHost {
             }
             store.save(record);
             refresh();
+        });
+    }
+
+    @Override
+    public void removePrefixes(String... prefixes) {
+        onMain(() -> {
+            long now = System.currentTimeMillis();
+            for (String p : prefixes) {
+                record.removePrefix(p, now);
+            }
+            store.save(record);
+            refresh();
+        });
+    }
+
+    @Override
+    public void remove(String key) {
+        onMain(() -> {
+            record.remove(key);
+            store.save(record);
+            refresh();
+        });
+    }
+
+    @Override
+    public void resetSuggestion() {
+        onMain(() -> {
+            Suggestions.resetSuggestion(record, System.currentTimeMillis());
+            store.save(record);
+            refresh();
+        });
+    }
+
+    @Override
+    public void askText(String title, String hint, ItemHost.TextResult callback) {
+        onMain(() -> {
+            EditText input = new EditText(this);
+            input.setHint(hint);
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            input.setMinLines(3);
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(input)
+                    .setPositiveButton("Save", null)
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String text = input.getText().toString().trim();
+                if (text.isEmpty()) {
+                    input.setError("A reason is required");
+                    return;
+                }
+                dialog.dismiss();
+                callback.onText(text);
+            }));
+            dialog.show();
         });
     }
 

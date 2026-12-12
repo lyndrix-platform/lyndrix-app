@@ -34,6 +34,22 @@ public interface ItemHost {
      */
     void suggest(Verdict verdict, String reasons);
 
+    interface TextResult {
+        void onText(String text);
+    }
+
+    /** Removes every measurement whose key starts with one of the prefixes (stale evidence of an earlier run). */
+    void removePrefixes(String... prefixes);
+
+    /** Removes one measurement. */
+    void remove(String key);
+
+    /** Forgets the suggestion made from measurements that were just discarded. */
+    void resetSuggestion();
+
+    /** Asks the tester for a mandatory text (blank is refused) and reports it on the main thread. */
+    void askText(String title, String hint, TextResult callback);
+
     /** Asks for a runtime permission and reports the answer on the main thread. */
     void requestPermission(String permission, PermissionResult callback);
 }

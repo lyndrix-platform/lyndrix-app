@@ -13,7 +13,7 @@ import java.util.TimeZone;
 public final class ReportWriter {
 
     /** Bump when the JSON layout changes, so a reader can tell reports apart. */
-    public static final int REPORT_VERSION = 1;
+    public static final int REPORT_VERSION = 2;
 
     private ReportWriter() {
     }
@@ -56,6 +56,11 @@ public final class ReportWriter {
             item.put("id", r.id());
             item.put("title", r.title());
             item.put("result", r.verdict().jsonName());
+            item.put("result_source", r.resultSource());
+            item.put("suggested_result", r.suggested() == null ? "" : r.suggested().jsonName());
+            item.put("suggested_because", r.suggestedBecause());
+            item.put("tester_overrides_suggestion", Suggestions.overridesSuggestion(r));
+            item.put("override_note", r.overrideNote());
             List<Object> ms = new ArrayList<>();
             for (ItemRecord.Measurement m : r.measurements()) {
                 Map<String, Object> one = new LinkedHashMap<>();
@@ -78,10 +83,12 @@ public final class ReportWriter {
         sb.append("Generated: ").append(iso(s.generatedAtMillis)).append("\n\n");
         appendTable(sb, "Device", s.device);
         appendTable(sb, "App build", s.app);
-        sb.append("## Summary\n\n| Item | Result | Last change |\n|---|---|---|\n");
+        sb.append("## Summary\n\n| Item | Result | Measured suggestion | Last change |\n|---|---|---|---|\n");
         for (ItemRecord r : s.items) {
             sb.append("| ").append(cell(r.id() + " " + r.title())).append(" | ")
-                    .append(r.verdict().label()).append(" | ").append(iso(r.timestampMillis())).append(" |\n");
+                    .append(cell(Suggestions.describe(r))).append(" | ")
+                    .append(r.suggested() == null ? "" : r.suggested().label())
+                    .append(" | ").append(iso(r.timestampMillis())).append(" |\n");
         }
         sb.append('\n');
         for (ItemRecord r : s.items) {
@@ -91,6 +98,14 @@ public final class ReportWriter {
                 sb.append(" (").append(iso(r.timestampMillis())).append(')');
             }
             sb.append("\n\n");
+            if (r.suggested() != null) {
+                sb.append("Measured suggestion: **").append(r.suggested().label()).append("**, because: ")
+                        .append(r.suggestedBecause()).append("\n\n");
+            }
+            if (Suggestions.overridesSuggestion(r)) {
+                sb.append("**Tester override:** the result above was chosen by the tester against the measured ")
+                        .append("suggestion. Reason given: ").append(r.overrideNote()).append("\n\n");
+            }
             appendMeasurements(sb, r);
             if (!r.notes().isEmpty()) {
                 sb.append("Tester notes:\n\n");
